@@ -227,9 +227,9 @@ function play() {
       ${closedExtras(d, 'potn')}
       <div class="card podcard" style="padding:4px 16px;margin-bottom:16px">${stats(d.matches).slice(0, 3).map((r, i) => `<div class="rank"><span class="r">${medal(i)}</span>${av(r.id, 32)}
         <b>${esc(r.name)}</b><span class="mut" style="margin:0">${r.w}/${r.p}</span><b>${Math.round(pct(r) * 100)}%</b></div>`).join('')}</div>
-      <div class="nextup"><button class="primary" onclick="photo(${d.id})">📷 ${d.photo ? t('Retake group photo') : t('Take group photo')}</button>
+      <div class="nextup"><button class="primary" onclick="photo(${d.id})">📷 ${t('Add photos')}</button>
         <button class="add" onclick="shareCard(${d.id})">📤 ${t('Share result card')}</button></div>
-      ${d.photo ? `<p class="mut" style="text-align:center;margin:-8px 0 12px">✓ ${t('Photo saved in Photos')}</p>` : ''}
+      ${nightStrip(d)}
       ${closedExtras(d)}${rsvpCard()}${matchList(d, 'closed')}
       <div class="quietacts"><button class="link" onclick="newDayBtn()">${t('Start next match day')}</button>${admin ? `<button class="link" onclick="reopenDay()">${t('Reopen day')}</button>` : ''}</div>`;
   }
@@ -322,7 +322,7 @@ function board() {
   if (tab === 'all' || tab === 'rating') return head + ratingList();
   const nav = tab === 'day' ? (days.length ? `<div class="calnav"><button onclick="dayShift(-1)" aria-label="${t('Previous day')}" ${di <= 0 ? 'disabled' : ''}>‹</button><b>${esc(niceDate(sel.date))} · ${tp('{n} matches', sel.matches.length)}<br><span class="kind ${sel.matches.some(m => m.t1.length === 1) ? 'single' : 'double'}">${sel.matches.every(m => m.t1.length === 1) ? '1 vs 1 · ' + t('Singles') : sel.matches.some(m => m.t1.length === 1) ? t('Singles') + ' + ' + t('Doubles') : '2 vs 2 · ' + t('Doubles')}</span></b>
       <button onclick="dayShift(1)" aria-label="${t('Next day')}" ${di >= days.length - 1 ? 'disabled' : ''}>›</button>
-      ${isAdmin() ? `<details class="more" ${dayMore ? 'open' : ''} ontoggle="dayMore=this.open"><summary aria-label="${t('More')}">⋯</summary><button class="link" onclick="dayMore=false;photo(${sel.id})">📷 ${sel.photo ? t('Replace the group photo') : t('Add a group photo')}</button><button class="link danger" onclick="deleteDay(${sel.id})">🗑 ${t("Delete this day's leaderboard")}</button></details>` : ''}</div>` : '')
+      ${isAdmin() ? `<details class="more" ${dayMore ? 'open' : ''} ontoggle="dayMore=this.open"><summary aria-label="${t('More')}">⋯</summary><button class="link" onclick="dayMore=false;photo(${sel.id})">📷 ${t('Add photos')}</button><button class="link danger" onclick="deleteDay(${sel.id})">🗑 ${t("Delete this day's leaderboard")}</button></details>` : ''}</div>` : '')
     : tab === 'month' ? `<div class="calnav"><button onclick="monthShift(-1)" aria-label="${t('Previous month')}">‹</button><b>${esc(monthName(ym))}</b><button onclick="monthShift(1)" aria-label="${t('Next month')}">›</button></div>
       ${champ ? `<p class="mut" style="text-align:center">👑 ${t('Champion of {month}: {name}', { month: esc(monthName(ym)), name: name(champ.id) })}</p>` : ''}` : '';
   const kindSeg = tab === 'month' && (hasSingles || boardKind === 'singles') ? `<div class="seg mini2">${[['doubles', t('Doubles')], ['singles', t('Singles')]].map(([k, l]) => `<button class="${boardKind === k ? 'on' : ''}" onclick="boardKind='${k}';render()">${l}</button>`).join('')}</div>` : '';
@@ -632,23 +632,29 @@ function logCard() {
     ${adminLog.length > 5 ? `<button class="link" onclick="logAll=!logAll;render()">${logAll ? t('Show less') : t('Show all ({n})', { n: adminLog.length })}</button>` : ''}</div>`;
 }
 
-let urls = {};
+let urls = {}, urlsAt = 0;   // signed photo links (they last an hour: renewed after 50 minutes)
+// the photos of a night as a row of thumbnails (tap: the viewer); filled in after the page is drawn (signed links)
+const nightStrip = d => { const ps = photosOf(d); return ps.length ? `<div class="nstrip">${ps.slice(0, 5).map((p, i) => `<button onclick="openPhoto(${d.id}, ${i})" aria-label="${t('Photo {i} of {n}', { i: i + 1, n: ps.length })}"><img data-path="${esc(p.path)}" alt="">${i === 4 && ps.length > 5 ? `<b>+${ps.length - 5}</b>` : ''}</button>`).join('')}</div>` : ''; };
+async function fillThumbs(root = document) {
+  if (Date.now() - urlsAt > 50 * 60e3) { urls = {}; urlsAt = Date.now(); }
+  const imgs = [...root.querySelectorAll('img[data-path]')], need = [...new Set(imgs.map(i => i.dataset.path).filter(p => !urls[p]))];
+  if (need.length) { const r = await sb.storage.from('photos').createSignedUrls(need, 3600); if (!r.error) for (const x of r.data) urls[x.path] = x.signedUrl; }
+  imgs.forEach(i => { if (urls[i.dataset.path]) i.src = urls[i.dataset.path]; });
+}
 async function gallery() {
   if (photosTab === 'receipts') return receiptList();
-  const days = db.days.filter(d => d.photo).reverse();
-  urls = {};
-  if (days.length) for (const x of ok(await sb.storage.from('photos').createSignedUrls(days.map(d => d.photo), 3600))) urls[x.path] = x.signedUrl;
+  const days = db.days.filter(d => photosOf(d).length).reverse();
   if (view !== 'photos') return;
-  // admins: add a photo to an earlier day that has none (or replace one from the Board's Day view)
-  const missing = isAdmin() ? db.days.filter(d => d.closed && d.matches.length && !d.photo).sort((a, b) => a.date < b.date ? 1 : -1) : [];
-  gal.innerHTML = (missing.length ? `<div class="card addold"><label class="field" style="margin:0">📷 ${t('Add a photo to an earlier day')}<select id="oldday">${missing.map(d => `<option value="${d.id}">${esc(niceDate(d.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))} · ${tp('{n} matches', d.matches.length)}</option>`).join('')}</select></label>
-      <button class="primary" onclick="photo(+document.getElementById('oldday').value)">📷 ${t('Choose photo')}</button></div>` : '') + (days.length ? `<div class="grid">${days.map(d => `<div class="cell"><button onclick="openPhoto(${d.id})">
-      <img src="${urls[d.photo]}" alt=""><span>${esc(d.date)} · ${tp('{n} matches', d.matches.length)}<br>🏆 ${esc((stats(d.matches)[0] || { name: '-' }).name)}${KINDS.map(([k, e]) => { const n = reactions.filter(r => r.day_id === d.id && r.kind === k).length; return n ? ` ${e}${n}` : ''; }).join('')}</span></button>
-      ${isAdmin() ? `<button class="x" onclick="removePhoto(${d.id})" aria-label="${t('Delete photo of {date}', { date: esc(d.date) })}">✕</button>` : ''}</div>`).join('')}</div>`
-    : emptyState('photos', t('No photos yet.'), t('Close the day and take the group photo.')));
-  minimalize(gal);
+  // any player: add photos to an earlier night
+  const old = db.days.filter(d => d.closed && d.matches.length).sort((a, b) => a.date < b.date ? 1 : -1);
+  gal.innerHTML = (old.length ? `<div class="card addold"><label class="field" style="margin:0">📷 ${t('Add photos to an earlier day')}<select id="oldday">${old.map(d => `<option value="${d.id}">${esc(niceDate(d.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))} · ${tp('{n} matches', d.matches.length)}</option>`).join('')}</select></label>
+      <button class="primary" onclick="photo(+document.getElementById('oldday').value)">📷 ${t('Add photos')}</button></div>` : '') + (days.length ? `<div class="grid">${days.map(d => { const ps = photosOf(d), cover = coverOf(d);
+      return `<div class="cell"><button onclick="openPhoto(${d.id}, ${Math.max(0, ps.findIndex(p => p.path === cover))})">
+      <img data-path="${esc(cover)}" alt=""><span>${esc(d.date)} · ${tp('{n} matches', d.matches.length)}<br>🏆 ${esc((stats(d.matches)[0] || { name: '-' }).name)}${KINDS.map(([k, e]) => { const n = reactions.filter(r => r.day_id === d.id && r.kind === k).length; return n ? ` ${e}${n}` : ''; }).join('')}</span></button>
+      ${ps.length > 1 ? `<span class="pcount">📷 ${ps.length}</span>` : ''}</div>`; }).join('')}</div>`
+    : emptyState('photos', t('No photos yet.'), t('After a match night, anyone can add photos of it.')));
+  minimalize(gal); fillThumbs(gal);
 }
-// Group → Videos: topic filter, a card per video (thumbnail for YouTube), and the add form for admins
 function tipsView() {
   const T = TOPICS(), shown = tips.filter(x => tipTopic === 'all' || x.topic === tipTopic), used = Object.keys(T).filter(k => tips.some(x => x.topic === k));
   return groupSeg() + (isAdmin() ? `<button class="add" onclick="tipForm()">➕ ${t('Add a video tip')}</button>` : '')
@@ -673,24 +679,32 @@ async function receiptList() {
     : emptyState('receipt', t('No receipts yet.'), t('Add one when you pay for an extra court or shuttles.')));
   minimalize(gal);
 }
-async function openPhoto(id) {
-  const d = db.days.find(x => x.id === id), blob = await (await fetch(urls[d.photo])).blob(), u = URL.createObjectURL(blob);
-  const nm = `badminton-${d.date}.jpg`, f = new File([blob], nm, { type: 'image/jpeg' });
+// a night's photos, one at a time (swipe): who added it, save / share it, the night's reactions and result card; its player or an admin deletes it
+async function openPhoto(id, start = 0) {
+  const d = db.days.find(x => x.id === id), ps = photosOf(d); if (!ps.length) return;
+  await fillThumbs({ querySelectorAll: () => ps.map(p => ({ dataset: { path: p.path } })) });
+  const by = p => { const pl = p.created_by && db.players.find(x => x.user === p.created_by); return pl ? t('Added by {name}', { name: esc(pl.name) }) : ''; };
   const el = document.createElement('div'); el.id = 'lb';
-  el.innerHTML = `<img src="${u}" alt="${t('Group photo')}"><div class="actions" id="rx" style="margin:0"></div><div class="actions">
-    <button id="cd">📤 ${t('Result card')}</button>
-    <a href="${u}" download="${nm}">⬇ ${t('Save')}</a>
-    ${navigator.canShare && navigator.canShare({ files: [f] }) ? `<button id="sh">${t('Share')}</button>` : ''}
-    ${isAdmin() ? `<button id="rm" class="danger">${t('Delete')}</button>` : ''}<button id="cl">${t('Close')}</button></div>`;
+  el.innerHTML = `<div class="lbstrip">${ps.map(p => `<img src="${urls[p.path] || ''}" alt="${t('Group photo')}">`).join('')}</div>
+    <p class="lbinfo" aria-live="polite"></p><div class="actions" id="rx" style="margin:0"></div><div class="actions">
+    <button id="cd">📤 ${t('Result card')}</button><button id="sv">⬇ ${t('Save')}</button>
+    ${navigator.canShare ? `<button id="sh">${t('Share')}</button>` : ''}<button id="ad">📷 ${t('Add photos')}</button>
+    <button id="rm" class="danger">${t('Delete')}</button><button id="cl">${t('Close')}</button></div>`;
   document.body.append(el); minimalize(el);
   lbDay = id; drawReactions();
-  el.querySelector('#cl').onclick = () => { el.remove(); URL.revokeObjectURL(u); lbDay = null; };
+  const strip = el.querySelector('.lbstrip'), info = el.querySelector('.lbinfo'), rm = el.querySelector('#rm');
+  const at = () => Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+  const show = () => { const i = at(), p = ps[i]; info.textContent = [ps.length > 1 ? `${i + 1} / ${ps.length}` : '', by(p)].filter(Boolean).join(' · '); rm.hidden = !canDropPhoto(p); };
+  strip.onscroll = show; strip.scrollLeft = start * strip.clientWidth; show();
+  const file = async () => { const p = ps[at()]; return new File([await (await fetch(urls[p.path])).blob()], `badminton-${d.date}-${at() + 1}.jpg`, { type: 'image/jpeg' }); };
+  const close = () => { el.remove(); lbDay = null; };
+  el.querySelector('#cl').onclick = close;
   el.querySelector('#cd').onclick = () => shareCard(id);
-  const rm = el.querySelector('#rm');
-  if (rm) rm.onclick = () => { el.remove(); removePhoto(d.id); };
-  const sh = el.querySelector('#sh'); if (sh) sh.onclick = () => navigator.share({ files: [f] }).catch(() => {});
+  el.querySelector('#ad').onclick = () => { close(); photo(id); };
+  el.querySelector('#sv').onclick = async () => { const f = await file(), a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+  const sh = el.querySelector('#sh'); if (sh) sh.onclick = async () => { const f = await file(); if (navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(() => {}); };
+  rm.onclick = () => { const p = ps[at()]; close(); removePhoto(id, p.path); };
 }
-
 const drawReactions = () => { const el = document.getElementById('rx'); if (el && lbDay) el.innerHTML = reactionBar(lbDay); };
 // two icon sets, chosen by an admin for everyone: the neon pictures, or minimal line icons that take the text colour
 // LINE and COIN (the icon data) live in js/icons.js
@@ -985,7 +999,7 @@ function render() {
   if (view !== 'play' && winPending) { dropShows('.winpop'); releaseGlide(); }   // leaving Play closes the win popup
   shownView = view;
   if (rbefore) rsvpMotion(rbefore);
-  if (view === 'play') { doneMotion(); teamNote(); }
+  if (view === 'play') { doneMotion(); teamNote(); fillThumbs(app); }
   if (view === 'stats') earnMotion();
   if (view === 'stats') { const k = [...document.querySelectorAll('.cslide')].findIndex(x => x.classList.contains('on')); if (k > 0) deckTo(k, false); shapeDeck(); if (dealtFor !== statsVisit) { dealtFor = statsVisit; dealDeck(); } fillCards(); }
   if (view !== 'stats') statsVisit++;

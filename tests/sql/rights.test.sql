@@ -104,7 +104,7 @@ select must_fail($$insert into reactions (day_id, kind) values (1, 'fire')$$, 'd
 select must_fail($$insert into reactions (day_id, kind) values (1, 'poop')$$, 'reactions_kind_check');
 
 select as_user((select adm from ids));
-update days set photo_path = 'days/1.jpg' where id = 1;
+update days set photo_path = 'days/1.jpg' where id = 1; reset role; insert into day_photos (day_id, path) values (1, 'days/1.jpg'); set role authenticated; select as_user((select adm from ids));   -- an older group photo, moved over by the migration
 update days set closed = true where id = 1;
 select as_user((select m1 from ids));
 select check_that(rows_changed($$delete from matches where n = 2$$) = 0, 'no undo once the day is closed');
@@ -380,6 +380,26 @@ select confirm_match((select m.id from matches m join days d on d.id = m.day_id 
 select check_that((select m.confirmed from matches m join days d on d.id = m.day_id where d.date = '2000-01-06' and m.n = 1), 'an admin confirms what is left over');
 select propose_fix((select m.id from matches m join days d on d.id = m.day_id where d.date = '2000-01-06' and m.n = 1));   -- the day after, without closing the day
 select check_that((select m.fix_win = 2 from matches m join days d on d.id = m.day_id where d.date = '2000-01-06' and m.n = 1), 'a winner can be changed the day after, even if the day was not closed');
+reset role;
+
+-- ================= photos of a night: every player adds them; their own player or an admin removes them =================
+insert into days (date, player_order, mode, started, closed) select '2099-03-06', array[1, 2], 2, true, true;
+set role authenticated; select as_user((select m1 from ids));
+insert into storage.objects (bucket_id, name) select 'photos', 'days/' || id || '/a.jpg' from days where date = '2099-03-06';
+insert into day_photos (day_id, path) select id, 'days/' || id || '/a.jpg' from days where date = '2099-03-06';   -- a member adds a photo
+select must_fail($$insert into day_photos (day_id, path) select id, 'days/1/x.jpg' from days where date = '2099-03-06'$$, 'row-level security');   -- under another night's folder
+update days set photo_path = (select path from day_photos order by id desc limit 1) where date = '2099-03-06';   -- it becomes the cover
+select as_user((select adm from ids));
+insert into storage.objects (bucket_id, name) select 'photos', 'days/' || id || '/b.jpg' from days where date = '2099-03-06';
+insert into day_photos (day_id, path) select id, 'days/' || id || '/b.jpg' from days where date = '2099-03-06';   -- the admin adds one too
+select as_user((select m1 from ids));
+select check_that(rows_changed($$delete from day_photos where path like '%/b.jpg'$$) = 0, 'a member cannot remove someone else''s photo');
+select check_that(rows_changed($$delete from storage.objects where name like 'days/%/b.jpg'$$) = 0, '...nor its file');
+select must_fail($$update days set photo_path = null where date = '2099-03-06'$$, 'Admins only');   -- the cover's photo is still there
+select check_that(rows_changed($$delete from storage.objects where name like 'days/%/a.jpg'$$) = 1, 'a member removes the file of their own photo');
+select check_that(rows_changed($$delete from day_photos where path like '%/a.jpg'$$) = 1, '...and the photo');
+update days set photo_path = null where date = '2099-03-06';   -- then the cover may go
+select check_that((select photo_path is null from days where date = '2099-03-06'), 'the cover of a deleted photo can be cleared');
 reset role;
 
 select 'sql rights tests ok' as result;

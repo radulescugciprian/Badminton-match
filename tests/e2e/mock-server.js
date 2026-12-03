@@ -1,5 +1,5 @@
 // Fake Supabase server (in memory) mirroring the rules in supabase/migrations that the screens depend on.
-const st = { players: ['Vali','Dani','Costi','Zjepko','Ciprian'].map((name,i)=>({id:i+1,name,avatar:null,active:true,user_id:null})), days: [], matches: [], profiles: [], receipts: [], usage: [], rsvps: [], rsvp_unlocks: [], reactions: [], play_dates: [], chat: [], chat_reactions: [], tips: [], log: [], attempts: {}, schedule: [{ id: true, tz: 'Europe/Berlin', dow: 4, play_time: '18:30:00', opens_minutes: 60, rsvp_until_minutes: 120, rsvp_hide_minutes: 90 }], now: null, users: {}, files: {}, seq: { p: 5, d: 0, m: 0 } };
+const st = { players: ['Vali','Dani','Costi','Zjepko','Ciprian'].map((name,i)=>({id:i+1,name,avatar:null,active:true,user_id:null})), days: [], matches: [], profiles: [], receipts: [], day_photos: [], usage: [], rsvps: [], rsvp_unlocks: [], reactions: [], play_dates: [], chat: [], chat_reactions: [], tips: [], log: [], attempts: {}, schedule: [{ id: true, tz: 'Europe/Berlin', dow: 4, play_time: '18:30:00', opens_minutes: 60, rsvp_until_minutes: 120, rsvp_hide_minutes: 90 }], now: null, users: {}, files: {}, seq: { p: 5, d: 0, m: 0 } };
 const pages = [];
 const emit = () => pages.forEach(p => p.evaluate(() => window.__emit && window.__emit()).catch(() => {}));
 // "this player, or anyone of the night when the player is a guest or there is nobody" (like is_or_stands_in() in the database)
@@ -24,11 +24,11 @@ function canStart() {
 }
 function rpc(u, r) {
   if (!u && r.op !== 'rpc') return err('not logged in'); // the username lookup is public (anon)
-  const T = { players: st.players, days: st.days, matches: st.matches, profiles: st.profiles, schedule: st.schedule, receipts: st.receipts, usage: st.usage, rsvps: st.rsvps, rsvp_unlocks: st.rsvp_unlocks, reactions: st.reactions, admin_log: st.log, play_dates: st.play_dates, chat: st.chat, chat_reactions: st.chat_reactions, tips: st.tips }[r.table];
+  const T = { players: st.players, days: st.days, matches: st.matches, profiles: st.profiles, schedule: st.schedule, receipts: st.receipts, day_photos: st.day_photos, usage: st.usage, rsvps: st.rsvps, rsvp_unlocks: st.rsvp_unlocks, reactions: st.reactions, admin_log: st.log, play_dates: st.play_dates, chat: st.chat, chat_reactions: st.chat_reactions, tips: st.tips }[r.table];
   const match = row => r.f.every(([op, c, v]) => op === 'eq' ? row[c] === v : op === 'gte' ? row[c] >= v : row[c] > v);
   switch (r.op) {
     case 'rpc': {
-      if (r.name === 'db_version') return { data: st.dbVersion ?? 20261127 };
+      if (r.name === 'db_version') return { data: st.dbVersion ?? 20261203 };
       if (r.name === 'track') {
         if (!u) return { data: null };
         const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(st.now || Date.now())), g = x => f.find(p => p.type === x).value;
@@ -87,7 +87,7 @@ function rpc(u, r) {
     }
     case 'upload': st.files[r.path] = r.data; return { data: {} };
     case 'copy': { if (!st.files[r.from]) return err('Object not found'); if (st.files[r.to]) return err('The resource already exists'); st.files[r.to] = st.files[r.from]; return { data: {} }; }
-    case 'remove': { if (!isAdmin(u)) return err('Admins only'); r.paths.forEach(p => delete st.files[p]); emit(); return { data: [] }; }
+    case 'remove': { if (!isAdmin(u) && !r.paths.every(p => st.day_photos.some(x => x.path === p && x.created_by === u))) return err('Admins only'); r.paths.forEach(p => delete st.files[p]); emit(); return { data: [] }; }
     case 'sign': return { data: r.paths.map(p => ({ path: p, signedUrl: 'http://localhost:8766/' + p })) };
     case 'select': {
       let rows = T.map(x => ({ ...x })).filter(match);
@@ -120,6 +120,7 @@ function rpc(u, r) {
         if (st.rsvp_unlocks.some(x => x.day_date === row.day_date && x.player_id === row.player_id)) return err('duplicate key', '23505'); st.rsvp_unlocks.push({ opened: false, ...row }); emit(); return { data: [row] }; }
       if (r.table === 'reactions') { row.user_id = u; if (st.reactions.some(x => x.day_id === row.day_id && x.user_id === u && x.kind === row.kind)) return err('duplicate key', '23505'); st.reactions.push(row); emit(); return { data: [row] }; }
       if (r.table === 'play_dates') { if (!isAdmin(u) && (r.payload.kind !== 'extra' || r.payload.created_by !== u || !r.payload.play_time || !r.payload.answer_by || new Date(r.payload.day + 'T12:00:00Z').getUTCDay() === st.schedule[0].dow)) return err('new row violates row-level security policy for table "play_dates"'); if (st.play_dates.some(x => x.day === r.payload.day)) return err('duplicate key', '23505'); logAct(u, 'mark_play_date', { date: r.payload.day, kind: r.payload.kind }); }
+      if (r.table === 'day_photos') { if (!st.players.some(p => p.user_id === u) || !String(r.payload.path).startsWith(`days/${r.payload.day_id}/`)) return err('new row violates row-level security policy for table "day_photos"'); row.id = (st.day_photos.length ? Math.max(...st.day_photos.map(x => x.id)) : 0) + 1; row.created_by = u; row.created_at = new Date().toISOString(); }
       if (r.table === 'receipts') { if (r.payload.created_by !== u) return err('new row violates row-level security policy for table "receipts"'); row.id = (st.receipts.length ? Math.max(...st.receipts.map(x => x.id)) : 0) + 1; row.created_at = new Date(st.now || Date.now()).toISOString(); }
       if (r.table === 'players') { if (!isAdmin(u) && r.payload.user_id) return err('new row violates row-level security policy'); row.id = ++st.seq.p; row.active = true; row.avatar = null; row.user_id = null; row.created_by = u; row.created_at = new Date(st.now || Date.now()).toISOString(); }
       if (r.table === 'tips') { if (!isAdmin(u)) return err('new row violates row-level security policy for table "tips"'); if (row.url ? !/^https:\/\//.test(row.url) : !row.video_path) return err('violates check constraint'); Object.assign(row, { id: st.tips.length + 1, created_by: u, created_at: new Date().toISOString() }); }
@@ -137,7 +138,7 @@ function rpc(u, r) {
     }
     case 'update': {
       for (const row of T.filter(match)) {
-        if (r.table === 'days' && ((row.closed && r.payload.closed === false) || (row.started && r.payload.started === false) || (row.photo_path && r.payload.photo_path === null)) && !isAdmin(u)) return err('Admins only');
+        if (r.table === 'days' && ((row.closed && r.payload.closed === false) || (row.started && r.payload.started === false) || (row.photo_path && r.payload.photo_path === null && st.day_photos.some(p => p.path === row.photo_path))) && !isAdmin(u)) return err('Admins only');
         if (r.table === 'days' && !row.started && r.payload.started === true && !isAdmin(u) && !canStart()) return err('A day can only be started during the play window. Ask an admin.');
         if (r.table === 'play_dates' && !isAdmin(u) && row.created_by !== u) continue;
         if (r.table === 'rsvp_unlocks' && !isAdmin(u)) continue;   // only admins open a late answer
@@ -170,6 +171,7 @@ function rpc(u, r) {
       for (const row of hit) {
         if (r.table === 'days' && !isAdmin(u)) continue;
         if (r.table === 'receipts' && !isAdmin(u) && row.created_by !== u) continue;
+        if (r.table === 'day_photos' && !isAdmin(u) && row.created_by !== u) continue;
         if (r.table === 'chat' && !isAdmin(u) && row.user_id !== u) continue;
         if (r.table === 'tips' && !isAdmin(u)) continue;
         if (r.table === 'chat_reactions' && row.user_id !== u) continue;

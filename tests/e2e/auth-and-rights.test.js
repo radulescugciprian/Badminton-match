@@ -1,6 +1,6 @@
 const { run } = require('./harness');
 run('sign-in, rights, photos and the play schedule', async h => {
-  const { mk, signup, st, rpc, S, assert, fs, sleep, pages, win } = h;
+  const { mk, signup, st, rpc, S, assert, fs, sleep, pages, win, until } = h;
   h.defaultNow = st.now = Date.parse('2026-11-12T16:30:00Z');   // a Thursday evening in Berlin, so the night does not end at midnight halfway through
   const A = await mk(), B = await mk();
   await A.waitForSelector('text=Log in to see the scores',{timeout:4000}).catch(async e=>{console.log(await A.textContent('body'), A.errs); throw e});
@@ -44,13 +44,17 @@ run('sign-in, rights, photos and the play schedule', async h => {
   assert(st.matches.length === 2, 'no duplicate match stored');
   // close day (admin) -> member photo -> shared library
   await A.click('nav >> text=Play'); await B.click('nav >> text=Play'); await h.more(A); await A.click('text=Close day'); await B.waitForSelector('h1:has-text("Results")'); assert.equal(await B.locator('text=Reopen day').count(), 0, 'only admins reopen');
-  await B.click('text=Take group photo'); await B.setInputFiles('#shot', S + 'red.png'); await B.click('#crop [data-ok]');
-  await B.waitForSelector('text=Photo saved'); await A.waitForSelector('text=Photo saved');
+  await B.click('text=Add photos'); await B.setInputFiles('#shot', S + 'red.png'); await B.click('#crop [data-ok]');
+  await B.waitForSelector('.nstrip img[src]'); await A.waitForSelector('.nstrip img[src]');   // everyone sees the night's photos
+  await A.click('text=Add photos'); await A.setInputFiles('#shot', S + 'red.png'); await A.click('#crop [data-ok]');   // a second photo of the same night
+  await until(() => st.day_photos.length === 2, 'two photos for the night');
   await A.click('nav >> text=Photos'); await A.waitForSelector('.grid img');
-  await B.click('nav >> text=Photos'); await B.waitForSelector('.grid img');
+  await B.click('nav >> text=Photos'); await B.waitForSelector('.grid .pcount >> text=2');
   await B.click('.grid button'); await B.waitForSelector('#lb img');
-  assert((await B.locator('#lb >> text=Delete').count()) === 0, 'member cannot delete photo');
+  assert(await B.isVisible('#lb #rm'), 'a member deletes the photo they added');
   await B.click('#lb >> text=Close');
+  await B.evaluate(() => openPhoto(dayPhotos[1].day_id, 1)); await B.waitForSelector('#lb img');
+  assert(!(await B.isVisible('#lb #rm')), "a member cannot delete someone else's photo"); await B.click('#lb >> text=Close');
   // admin promotes Bob
   await h.menu(A); await A.click('[aria-label="Admin tools"]'); await A.click('[data-adm=accounts]'); await A.click('text=Make admin');
   await B.waitForFunction(() => document.querySelector('.top [aria-label="Admin tools"]'));
@@ -96,10 +100,11 @@ run('sign-in, rights, photos and the play schedule', async h => {
   // delete a photo (card button) and delete single days (admin)
   await A.click('nav >> text=Play'); await A.waitForSelector('text=Next match day');
   await A.click('text=Start playing'); await win(A, 1); await h.more(A); await A.click('text=Close day'); await A.waitForSelector('h1:has-text("Results")');
-  await A.click('text=Take group photo'); await A.setInputFiles('#shot', S + 'red.png'); await A.click('#crop [data-ok]'); await A.waitForSelector('text=Photo saved');
-  await A.click('nav >> text=Photos'); await A.waitForSelector('.grid img');
-  await A.click('.grid .x'); await A.waitForSelector('text=No photos yet');
-  assert(Object.keys(st.files).filter(k => !k.startsWith('avatars/')).length === 0 && st.days.every(d => !d.photo_path), 'photo deleted from storage and day');
+  await A.click('text=Add photos'); await A.setInputFiles('#shot', S + 'red.png'); await A.click('#crop [data-ok]'); await A.waitForSelector('.nstrip img');
+  const before = st.day_photos.length, night = st.days[st.days.length - 1].id;
+  await A.evaluate(id => openPhoto(id, 0), night); await A.click('#lb #rm');
+  await until(() => st.day_photos.length === before - 1 && !st.days.find(d => d.id === night).photo_path, 'photo deleted, no cover left');
+  assert(!Object.keys(st.files).some(k => k.startsWith(`days/${night}/`)), 'photo deleted from storage');
   await A.click('nav >> text=Play'); await A.click('text=Start next match day'); await A.click('text=Start playing'); await win(A, 2);
   await A.click('nav >> text=Board'); await A.click('.seg >> text=Day'); await A.waitForSelector('.calnav');
   assert.equal(await A.evaluate(() => db.days.filter(d => d.matches.length).length), 2, 'two days with matches');

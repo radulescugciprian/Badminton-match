@@ -24,10 +24,10 @@ let db = { players: [], days: [] }, members = [], me = {}, session = null, loade
 let sched = null; // play schedule (null until loaded / before its migration): no restriction then
 let std = null, adminLog = []; // standings counted by the database (null before its migration); activity log (admins)
 let playDates = [], rsvpOpen = null, calMonth = null; // calendar marks; hand-made open/close of the sign-up card; month shown
-const DB_VERSION = 20261127; // bump together with db_version() in the newest migration
+const DB_VERSION = 20261203; // bump together with db_version() in the newest migration
 // links shared in the WhatsApp group open the app on the answer buttons for that day (?answer=YYYY-MM-DD)
 const deepLink = new URLSearchParams(location.search).get('answer');
-let unlocks = [];   // late answers: a member asked the admins to open the sign-up for them (opened: an admin did)
+let unlocks = [], dayPhotos = [];   // dayPhotos: every photo of every match night ({ id, day_id, path, created_by })   // late answers: a member asked the admins to open the sign-up for them (opened: an admin did)
 let flipOn = false, loyaltyOpen = false, statsSeg = 'partners', boardKind = 'doubles', boardOpen = null, memFilter = 'all', memSort = 'name', memOpen = null, adminPage = '', admPanel = '', prevView = 'play', profPanel = '', usage = [], lastTracked = '', slideIdx = 0, deepDone = false, logAll = false, receipts = [], photosTab = 'photos', dbBehind = false, benchOpen = false, lineupOpen = false, moreOpen = false, dayMore = false, matchesOpen = {}, lastRec = 0, bgLoaded = false, rsvps = [], reactions = [], statsId = null, lbDay = null; // sign-ups, photo reactions, team names for the next match
 function memberView() { try { return localStorage.getItem('adminView') !== '1'; } catch { return true; } }
 let view = 'play', tab = 'all', selId = null, authMode = 'in', unclaimed = [], helpShown = false, lastWin = -Infinity, manualLogout = false, lostSession = false, asMember = memberView();   // asMember: an admin seeing the app as a normal member (the default; remembered on this phone)
@@ -79,7 +79,7 @@ const canSee = pid => isAdmin() || player(pid).user === session.user.id || shari
 async function refresh() {
   if (!session) return;
   const seq = changeSeq;
-  const [p, d, m, sc, rs, rx, sd, pd, rc, ch, cr, tg, ul] = await Promise.all([
+  const [p, d, m, sc, rs, rx, sd, pd, rc, ch, cr, tg, ul, dp] = await Promise.all([
     sb.from('players').select('*').order('id'),
     sb.from('days').select('*, matches(*)').order('id'),
     sb.from('profiles').select('*').order('name'),
@@ -93,11 +93,12 @@ async function refresh() {
     sb.from('chat_reactions').select('*'),
     sb.from('tips').select('*').order('id', { ascending: false }),
     sb.from('rsvp_unlocks').select('*'),
+    sb.from('day_photos').select('*').order('id'),
   ]);
   if (pending > 0 || seq !== changeSeq) return; // taps happened while this was loading: its answer is out of date, the next re-fetch will show the truth
   std = sd.error ? null : sd.data; receipts = rc.error ? [] : rc.data; playDates = pd.error ? [] : pd.data;
   sched = !sc.error && sc.data[0] ? sc.data[0] : null;
-  rsvps = rs.error ? [] : rs.data; unlocks = ul.error ? [] : ul.data; reactions = rx.error ? [] : rx.data; // empty until the migration has been applied
+  rsvps = rs.error ? [] : rs.data; unlocks = ul.error ? [] : ul.data; dayPhotos = dp.error ? [] : dp.data; reactions = rx.error ? [] : rx.data; // empty until the migration has been applied
   chat = ch.error ? [] : ch.data.reverse(); chatRx = cr.error ? [] : cr.data; tips = tg.error ? [] : tg.data;
   db.players = ok(p).map(x => ({ id: x.id, name: x.name, avatar: x.avatar, removed: !x.active, user: x.user_id, by: x.created_by, at: x.created_at }));
   db.days = ok(d).sort((a, b) => a.closed === b.closed ? (a.closed ? (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) : 0) : a.closed ? -1 : 1).map(x => ({ id: x.id, date: x.date, order: x.player_order, mode: x.mode, rotFrom: x.rot_from || 0, quickFrom: x.quick_from ?? null, started: x.started, closed: x.closed,
@@ -456,15 +457,24 @@ pick.onchange = async () => {
   act(async () => { ok(await sb.from('players').update({ avatar: url }).eq('id', id));
     const up = await sb.storage.from('photos').upload(`avatars/p${id}.jpg`, big, { upsert: true, contentType: 'image/jpeg' }); if (!up.error) delete bigAvatar[id]; });
 };
+// photos of a match night: every player adds as many as they like (one can be cropped; several are added as they are)
 let shotFor;
-const photo = id => { shotFor = id; shot.value = ''; shot.click(); };
+const photosOf = d => { const own = dayPhotos.filter(p => p.day_id === d.id); return own.length || !d.photo ? own : [{ id: null, day_id: d.id, path: d.photo, created_by: null }]; };
+const coverOf = d => d.photo || (photosOf(d)[0] || {}).path || null;   // the result card's background
+const canDropPhoto = p => isAdmin() || (!!p.created_by && p.created_by === session.user.id);
+const photo = id => { shotFor = id; shot.value = ''; shot.multiple = true; shot.click(); };
 shot.onchange = async () => {
   track('act:photo');
-  const id = shotFor, f = shot.files[0] && await cropPhoto(shot.files[0], { shapes: ['free', '4:3', '1:1', '3:4'] }); if (!f) return;
-  const blob = await shrink(f, 1280, .8), path = `days/${id}.jpg`;
+  const id = shotFor, files = [...shot.files].slice(0, 12); if (!files.length) return;
+  const picked = files.length === 1 ? [await cropPhoto(files[0], { shapes: ['free', '4:3', '1:1', '3:4'] })].filter(Boolean) : files; if (!picked.length) return;
+  const blobs = await Promise.all(picked.map(f => shrink(f, 1280, .8))), stamp = Date.now().toString(36);
+  const paths = blobs.map((_, i) => `days/${id}/${stamp}${i}${Math.random().toString(36).slice(2, 6)}.jpg`), d = db.days.find(x => x.id === id);
   act(async () => {
-    ok(await sb.storage.from('photos').upload(path, blob, { upsert: true, contentType: 'image/jpeg' }));
-    await patchDay(id, { photo_path: path })();
+    for (let i = 0; i < blobs.length; i++) {
+      ok(await sb.storage.from('photos').upload(paths[i], blobs[i], { contentType: 'image/jpeg' }));
+      ok(await sb.from('day_photos').insert({ day_id: id, path: paths[i], created_by: session.user.id }));
+    }
+    if (d && !d.photo) await patchDay(id, { photo_path: paths[0] })();   // the first photo of the night is its cover
   });
 };
 // Play-tab background: one shared file in the photos bucket (admins write it, everyone reads it); missing = the built-in default
@@ -605,7 +615,7 @@ const bfSave = () => {
     const d = ok(await sb.from('days').insert({ date, player_order: ids, mode: ids.length, started: true, ...(old && old.photo && { photo_path: old.photo }) }).select().single());
     ok(await sb.from('matches').insert(res.map((win, i) => { const [t1, t2, rest] = cycAt(ids.length, res, i); return { day_id: d.id, n: i + 1, t1: slots(ids, t1), t2: slots(ids, t2), rest: rest ? ids[rest - 1] : null, win }; })));
     await patchDay(d.id, { closed: true })();
-    if (old) ok(await sb.from('days').delete().eq('id', old.id));
+    if (old) { await sb.from('day_photos').update({ day_id: d.id }).eq('day_id', old.id); ok(await sb.from('days').delete().eq('id', old.id)); }   // the photos move to the corrected day
     bf = null; go('calendar');
   });
 };
@@ -963,7 +973,7 @@ async function shareCard(dayId) {
   const bitmap = async url => { try { return await createImageBitmap(await (await fetch(url)).blob()); } catch { return null; } };
   const person = async (id, line) => { const p = player(id); return { name: p.name, line, hue: id * 67 % 360, initial: p.name[0].toUpperCase(), img: p.avatar ? await bitmap(p.avatar) : null }; };
   let bg = null;
-  if (d.photo) { const u = (await sb.storage.from('photos').createSignedUrl(d.photo, 300)).data; bg = u && await bitmap(u.signedUrl); }
+  const cover = coverOf(d); if (cover) { const u = (await sb.storage.from('photos').createSignedUrl(cover, 300)).data; bg = u && await bitmap(u.signedUrl); }
   const rows = await Promise.all(stats(d.matches).slice(0, 3).map(r => person(r.id, tp('{n} wins', r.w))));
   const blob = await drawCard({ title: t('Badminton night'), subtitle: `${niceDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' })} · ${tp('{n} matches', d.matches.length)}`,
     rows, bg, potnTitle: t('Player of the night'), footer: t('Badminton Thursdays'),
@@ -986,14 +996,15 @@ const resetDay = () => confirm(t('Reset today? This deletes all matches of this 
   const d = cur();
   ok(await sb.from('matches').delete().eq('day_id', d.id));
   await patchDay(d.id, { started: false, closed: false, photo_path: null, rot_from: 0, quick_from: null })();
-  await dropPhotos([d.photo]);
+  const ps = dayPhotos.filter(p => p.day_id === d.id).map(p => p.path);
+  await dropPhotos([d.photo, ...ps]); if (ps.length) await sb.from('day_photos').delete().eq('day_id', d.id);
 });
 const newDayBtn = () => act(async () => {
   if (cur().matches.length) ok(await sb.from('days').insert(dayRow(cur())));
   else await patchDay(cur().id, { started: false, rot_from: 0, quick_from: null })();
 });
 const eraseAll = () => confirm(t('Reset ALL scores? This deletes every day, match and group photo for everyone. Players and accounts are kept. This cannot be undone.')) && act(async () => {
-  await dropPhotos(db.days.map(d => d.photo));
+  await dropPhotos([...db.days.map(d => d.photo), ...dayPhotos.map(p => p.path)]);
   ok(await sb.from('days').delete().gt('id', 0));
   selId = null;
 });
@@ -1006,12 +1017,19 @@ const deleteDay = id => { dayMore = false;
   act(async () => {
     ok(await sb.from('days').delete().eq('id', id));
     if (d === cur()) ok(await sb.from('days').insert(dayRow(d))); // the app always needs an open day
-    await dropPhotos([d.photo]); selId = null;
+    await dropPhotos([d.photo, ...dayPhotos.filter(p => p.day_id === d.id).map(p => p.path)]); selId = null;
   });
 };
-const removePhoto = id => {
-  const d = db.days.find(x => x.id === id);
-  if (d && confirm(t('Delete this photo for everyone?'))) act(async () => { await patchDay(id, { photo_path: null })(); await dropPhotos([d.photo]); });
+// a photo goes (its own player or an admin); if it was the cover, the next photo of the night becomes the cover
+const removePhoto = (dayId, path) => {
+  const d = db.days.find(x => x.id === dayId), p = d && photosOf(d).find(x => x.path === path);
+  if (!p || !canDropPhoto(p) || !confirm(t('Delete this photo for everyone?'))) return;
+  const next = photosOf(d).find(x => x.path !== path), cover = d.photo === path;
+  act(async () => {
+    await dropPhotos([path]);
+    if (p.id) ok(await sb.from('day_photos').delete().eq('id', p.id));
+    if (cover) await patchDay(dayId, { photo_path: next ? next.path : null })();
+  }, () => { dayPhotos = dayPhotos.filter(x => x.path !== path); if (cover) d.photo = next ? next.path : null; });
 };
 // admins: two players who are the same person become one (the database moves everything; see merge_players)
 const mergePlayers = e => {
