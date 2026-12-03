@@ -644,13 +644,14 @@ async function fillThumbs(root = document) {
 async function gallery() {
   if (photosTab === 'receipts') return receiptList();
   const days = db.days.filter(d => photosOf(d).length).reverse();
+  const an = analyse(db.days, db.players);   // the trophy goes to the player of the night
   if (view !== 'photos') return;
   // any player: add photos to an earlier night
   const old = db.days.filter(d => d.closed && d.matches.length).sort((a, b) => a.date < b.date ? 1 : -1);
   gal.innerHTML = (old.length ? `<div class="card addold"><label class="field" style="margin:0">📷 ${t('Add photos to an earlier day')}<select id="oldday">${old.map(d => `<option value="${d.id}">${esc(niceDate(d.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))} · ${tp('{n} matches', d.matches.length)}</option>`).join('')}</select></label>
       <button class="primary" onclick="photo(+document.getElementById('oldday').value)">📷 ${t('Add photos')}</button></div>` : '') + (days.length ? `<div class="grid">${days.map(d => { const ps = photosOf(d), cover = coverOf(d);
       return `<div class="cell"><button onclick="openPhoto(${d.id}, ${Math.max(0, ps.findIndex(p => p.path === cover))})">
-      <img data-path="${esc(cover)}" alt=""><span>${esc(d.date)} · ${tp('{n} matches', d.matches.length)}<br>🏆 ${esc((stats(d.matches)[0] || { name: '-' }).name)}${KINDS.map(([k, e]) => { const n = reactions.filter(r => r.day_id === d.id && r.kind === k).length; return n ? ` ${e}${n}` : ''; }).join('')}</span></button>
+      <img data-path="${esc(cover)}" alt=""><span>${esc(d.date)} · ${tp('{n} matches', d.matches.length)}<br>🏆 ${(top => top ? name(top.id) : '-')(playerOfNight(an, d.id))}${KINDS.map(([k, e]) => { const n = reactions.filter(r => r.day_id === d.id && r.kind === k).length; return n ? ` ${e}${n}` : ''; }).join('')}</span></button>
       ${ps.length > 1 ? `<span class="pcount">📷 ${ps.length}</span>` : ''}</div>`; }).join('')}</div>`
     : emptyState('photos', t('No photos yet.'), t('After a match night, anyone can add photos of it.')));
   minimalize(gal); fillThumbs(gal);

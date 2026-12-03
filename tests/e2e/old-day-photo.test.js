@@ -21,6 +21,8 @@ run('photos of a night, by every player', async h => {
   const [fc2] = await Promise.all([A.waitForEvent('filechooser'), A.click('.more >> text=Add photos')]); await fc2.setFiles(img('icon-512.png')); await A.click('#crop [data-ok]');
   await until(() => st.day_photos.length === 3, 'a third photo');
   await A.click('nav >> text=Photos'); await A.waitForSelector('.grid .pcount >> text=3');
+  const potn = await A.evaluate(() => player(playerOfNight(analyse(db.days, db.players), 77).id).name);
+  assert((await A.textContent('.grid .cell')).includes('🏆 ' + potn) || (await A.innerHTML('.grid .cell')).includes(potn), 'the trophy goes to the player of the night: ' + potn);
   // Bob deletes his first photo (the cover): the next photo becomes the cover; Anna's stays
   await B.evaluate(() => { go('photos'); }); await B.waitForSelector('.grid img');
   await B.click('.grid button'); await B.waitForSelector('#lb img'); await B.click('#lb #rm');
