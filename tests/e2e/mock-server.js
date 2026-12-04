@@ -1,8 +1,11 @@
 // Fake Supabase server (in memory) mirroring the rules in supabase/migrations that the screens depend on.
-const st = { players: ['Vali','Dani','Costi','Zjepko','Ciprian'].map((name,i)=>({id:i+1,name,avatar:null,active:true,user_id:null})), days: [], matches: [], profiles: [], receipts: [], day_photos: [], usage: [], rsvps: [], rsvp_unlocks: [], reactions: [], play_dates: [], chat: [], chat_reactions: [], tips: [], log: [], attempts: {}, schedule: [{ id: true, tz: 'Europe/Berlin', dow: 4, play_time: '18:30:00', opens_minutes: 60, rsvp_until_minutes: 120, rsvp_hide_minutes: 90 }], now: null, users: {}, files: {}, seq: { p: 5, d: 0, m: 0 } };
+const st = { players: ['Vali','Dani','Costi','Zjepko','Ciprian'].map((name,i)=>({id:i+1,name,avatar:null,active:true,user_id:null})), days: [], matches: [], profiles: [], receipts: [], day_photos: [], day_hosts: [], usage: [], rsvps: [], rsvp_unlocks: [], reactions: [], play_dates: [], chat: [], chat_reactions: [], tips: [], log: [], attempts: {}, schedule: [{ id: true, tz: 'Europe/Berlin', dow: 4, play_time: '18:30:00', opens_minutes: 60, rsvp_until_minutes: 120, rsvp_hide_minutes: 90 }], now: null, users: {}, files: {}, seq: { p: 5, d: 0, m: 0 } };
 const pages = [];
 const emit = () => pages.forEach(p => p.evaluate(() => window.__emit && window.__emit()).catch(() => {}));
 // "this player, or anyone of the night when the player is a guest or there is nobody" (like is_or_stands_in() in the database)
+const hosts = (u, date) => !!date && date === new Date(st.now || Date.now()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }) && st.day_hosts.some(h => h.day_date === date && h.user_id === u);
+const boss = (u, date) => isAdmin(u) || hosts(u, date);   // admins, and that day's stand-in host
+const dayOf = id => (st.days.find(d => d.id === id) || {}).date;
 const standsIn = (u, pid, d, extra) => { const p = pid && st.players.find(x => x.id === pid); if (p && p.user_id) return p.user_id === u;
   return st.players.some(x => x.user_id === u && (extra.includes(x.id) || (d && (d.player_order || []).includes(x.id)))); };
 const isAdmin = u => (st.profiles.find(p => p.id === u) || {}).is_admin;
@@ -24,11 +27,11 @@ function canStart() {
 }
 function rpc(u, r) {
   if (!u && r.op !== 'rpc') return err('not logged in'); // the username lookup is public (anon)
-  const T = { players: st.players, days: st.days, matches: st.matches, profiles: st.profiles, schedule: st.schedule, receipts: st.receipts, day_photos: st.day_photos, usage: st.usage, rsvps: st.rsvps, rsvp_unlocks: st.rsvp_unlocks, reactions: st.reactions, admin_log: st.log, play_dates: st.play_dates, chat: st.chat, chat_reactions: st.chat_reactions, tips: st.tips }[r.table];
+  const T = { players: st.players, days: st.days, matches: st.matches, profiles: st.profiles, schedule: st.schedule, receipts: st.receipts, day_photos: st.day_photos, day_hosts: st.day_hosts, usage: st.usage, rsvps: st.rsvps, rsvp_unlocks: st.rsvp_unlocks, reactions: st.reactions, admin_log: st.log, play_dates: st.play_dates, chat: st.chat, chat_reactions: st.chat_reactions, tips: st.tips }[r.table];
   const match = row => r.f.every(([op, c, v]) => op === 'eq' ? row[c] === v : op === 'gte' ? row[c] >= v : row[c] > v);
   switch (r.op) {
     case 'rpc': {
-      if (r.name === 'db_version') return { data: st.dbVersion ?? 20261203 };
+      if (r.name === 'db_version') return { data: st.dbVersion ?? 20261204 };
       if (r.name === 'track') {
         if (!u) return { data: null };
         const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(st.now || Date.now())), g = x => f.find(p => p.type === x).value;
@@ -70,7 +73,7 @@ function rpc(u, r) {
       if (r.name === 'confirm_match' || r.name === 'propose_fix' || r.name === 'answer_fix') {   // same rules as the database functions
         const m = st.matches.find(x => x.id === r.args.mid), d = m && st.days.find(x => x.id === m.day_id); if (!m) return { data: null };
         if (r.name === 'confirm_match') { if (m.confirmed === true || m.confirmed === undefined) return { data: null };
-          if (!isAdmin(u) && (m.created_by === u || !standsIn(u, m.confirm_player, d, [...m.t1, ...m.t2]))) return err('The next resting player confirms this match');
+          if (!boss(u, d.date) && (m.created_by === u || !standsIn(u, m.confirm_player, d, [...m.t1, ...m.t2]))) return err('The next resting player confirms this match');
           Object.assign(m, { confirmed: true, confirmed_by: u, win: r.args.ok ? m.win : 3 - m.win }); emit(); return { data: null }; }
         if (r.name === 'propose_fix') { if (!isAdmin(u)) return err('Admins only'); if (!d.closed && !(d.date < new Date(st.now || Date.now()).toISOString().slice(0, 10))) return err('Close the day first'); Object.assign(m, { fix_win: 3 - m.win, fix_by: u }); emit(); return { data: null }; }
         if (m.fix_win == null) return { data: null };
@@ -100,14 +103,15 @@ function rpc(u, r) {
       return { data: rows };
     }
     case 'upsert': {
+      if (r.table === 'day_hosts') { if (!isAdmin(u)) return err('new row violates row-level security policy for table "day_hosts"'); const old = st.day_hosts.find(x => x.day_date === r.payload.day_date); old ? Object.assign(old, r.payload) : st.day_hosts.push({ ...r.payload }); emit(); return { data: [] }; }
       if (r.table === 'play_dates') {
-        if (!isAdmin(u)) return err('new row violates row-level security policy for table "play_dates"');
+        if (!boss(u, r.payload.day)) return err('new row violates row-level security policy for table "play_dates"');
         const old = st.play_dates.find(x => x.day === r.payload.day); old ? Object.assign(old, r.payload) : st.play_dates.push({ ...r.payload });
         logAct(u, 'mark_play_date', { date: r.payload.day, kind: r.payload.kind }); emit(); return { data: [] };
       }
       const pl = st.players.find(p => p.id === r.payload.player_id);
-      if (!pl || (pl.user_id !== u && !isAdmin(u))) return err('new row violates row-level security policy for table "rsvps"');
-      if (!isAdmin(u) && !rsvpOpen(r.payload.day_date) && !st.rsvp_unlocks.some(x => x.day_date === r.payload.day_date && x.player_id === r.payload.player_id && x.opened)) return err('Answers are closed');
+      if (!pl || (pl.user_id !== u && !boss(u, r.payload.day_date))) return err('new row violates row-level security policy for table "rsvps"');
+      if (!boss(u, r.payload.day_date) && !rsvpOpen(r.payload.day_date) && !st.rsvp_unlocks.some(x => x.day_date === r.payload.day_date && x.player_id === r.payload.player_id && x.opened)) return err('Answers are closed');
       const old = st.rsvps.find(x => x.day_date === r.payload.day_date && x.player_id === r.payload.player_id);
       if (!old || old.status !== r.payload.status) st.chat.push({ id: st.chat.length + 1, user_id: u, body: null, event: { type: 'rsvp', who: pl.name, date: r.payload.day_date, status: r.payload.status }, created_at: new Date().toISOString() });   // like the database trigger
       old ? Object.assign(old, r.payload) : st.rsvps.push({ ...r.payload }); emit(); return { data: [] };
@@ -131,17 +135,17 @@ function rpc(u, r) {
         const d = st.days.find(d => d.id === row.day_id);
         if (!d || !d.started || d.closed) return err('new row violates row-level security policy');
         if (st.matches.some(m => m.day_id === row.day_id && m.n === row.n)) return err('duplicate key', '23505');
-        row.created_by = u; if (d.mode === 3) { if (!isAdmin(u) && !standsIn(u, null, d, [...row.t1, ...row.t2])) return err('A player of tonight records this match'); Object.assign(row, { confirmed: true, confirm_player: null, fix_win: null }); } else if (!isAdmin(u)) { row.confirmed = false; row.fix_win = null; if (!standsIn(u, row.rest, d, [...row.t1, ...row.t2])) return err('The resting player records this match'); } else row.confirmed = !!row.confirmed;
+        row.created_by = u; if (d.mode === 3) { if (!boss(u, d.date) && !standsIn(u, null, d, [...row.t1, ...row.t2])) return err('A player of tonight records this match'); Object.assign(row, { confirmed: true, confirm_player: null, fix_win: null }); } else if (!boss(u, d.date)) { row.confirmed = false; row.fix_win = null; if (!standsIn(u, row.rest, d, [...row.t1, ...row.t2])) return err('The resting player records this match'); } else row.confirmed = !!row.confirmed;
         row.id = ++st.seq.m; row.created_at = new Date().toISOString();
       }
       T.push(row); emit(); return { data: r.single ? row : [row] };
     }
     case 'update': {
       for (const row of T.filter(match)) {
-        if (r.table === 'days' && ((row.closed && r.payload.closed === false) || (row.started && r.payload.started === false) || (row.photo_path && r.payload.photo_path === null && st.day_photos.some(p => p.path === row.photo_path))) && !isAdmin(u)) return err('Admins only');
-        if (r.table === 'days' && !row.started && r.payload.started === true && !isAdmin(u) && !canStart()) return err('A day can only be started during the play window. Ask an admin.');
-        if (r.table === 'play_dates' && !isAdmin(u) && row.created_by !== u) continue;
-        if (r.table === 'rsvp_unlocks' && !isAdmin(u)) continue;   // only admins open a late answer
+        if (r.table === 'days' && ((row.closed && r.payload.closed === false) || (row.started && r.payload.started === false) || (row.photo_path && r.payload.photo_path === null && st.day_photos.some(p => p.path === row.photo_path))) && !isAdmin(u) && !(hosts(u, row.date) && r.payload.photo_path === undefined)) return err('Admins only');
+        if (r.table === 'days' && !row.started && r.payload.started === true && !boss(u, row.date) && !canStart()) return err('A day can only be started during the play window. Ask an admin.');
+        if (r.table === 'play_dates' && !boss(u, row.day) && row.created_by !== u) continue;
+        if (r.table === 'rsvp_unlocks' && !boss(u, row.day_date)) continue;   // only admins (and that day's host) open a late answer
         if (r.table === 'play_dates' && r.payload.called_off !== undefined && r.payload.called_off !== row.called_off) logAct(u, r.payload.called_off ? 'call_off_extra' : 'restore_extra', { date: row.day });
         if (r.table === 'players' && r.payload.name !== undefined && r.payload.name !== row.name && !isAdmin(u) && row.user_id !== u) return err('Only an admin or the player can change this name');
         if (r.table === 'players' && r.payload.active === false && !isAdmin(u) && !(row.created_by === u && !row.user_id)) return err('Admins only'); // shortcut: the same-day limit is only checked by the database
@@ -175,12 +179,13 @@ function rpc(u, r) {
         if (r.table === 'chat' && !isAdmin(u) && row.user_id !== u) continue;
         if (r.table === 'tips' && !isAdmin(u)) continue;
         if (r.table === 'chat_reactions' && row.user_id !== u) continue;
-        if (r.table === 'matches' && !isAdmin(u)) {
+        if (r.table === 'matches' && !boss(u, dayOf(row.day_id))) {
           const last = Math.max(...st.matches.filter(m => m.day_id === row.day_id).map(m => m.n));
           if (row.n !== last || st.days.find(d => d.id === row.day_id).closed) continue;
         }
-        if (r.table === 'rsvps' && !isAdmin(u) && st.players.find(p => p.id === row.player_id).user_id !== u) continue; // members only clear their own
-        if (r.table === 'play_dates') { if (!isAdmin(u) && !(row.kind === 'extra' && row.created_by === u)) continue; logAct(u, 'clear_play_date', { date: row.day }); }
+        if (r.table === 'rsvps' && !boss(u, row.day_date) && st.players.find(p => p.id === row.player_id).user_id !== u) continue; // members only clear their own
+        if (r.table === 'day_hosts' && !isAdmin(u)) continue;
+        if (r.table === 'play_dates') { if (!boss(u, row.day) && !(row.kind === 'extra' && row.created_by === u)) continue; logAct(u, 'clear_play_date', { date: row.day }); }
         if (r.table === 'days') logAct(u, 'delete_day', { date: row.date, matches: st.matches.filter(x => x.day_id === row.id).length });
         if (r.table === 'matches' && st.days.some(d => d.id === row.day_id)) logAct(u, 'delete_match', { date: st.days.find(d => d.id === row.day_id).date, n: row.n });
         T.splice(T.indexOf(row), 1);

@@ -27,7 +27,7 @@ let playDates = [], rsvpOpen = null, calMonth = null; // calendar marks; hand-ma
 const DB_VERSION = 20261203; // bump together with db_version() in the newest migration
 // links shared in the WhatsApp group open the app on the answer buttons for that day (?answer=YYYY-MM-DD)
 const deepLink = new URLSearchParams(location.search).get('answer');
-let unlocks = [], dayPhotos = [];   // dayPhotos: every photo of every match night ({ id, day_id, path, created_by })   // late answers: a member asked the admins to open the sign-up for them (opened: an admin did)
+let unlocks = [], dayPhotos = [], dayHosts = [];   // dayPhotos: every photo of every match night ({ id, day_id, path, created_by })   // late answers: a member asked the admins to open the sign-up for them (opened: an admin did)
 let flipOn = false, loyaltyOpen = false, statsSeg = 'partners', boardKind = 'doubles', boardOpen = null, memFilter = 'all', memSort = 'name', memOpen = null, adminPage = '', admPanel = '', prevView = 'play', profPanel = '', usage = [], lastTracked = '', slideIdx = 0, deepDone = false, logAll = false, receipts = [], photosTab = 'photos', dbBehind = false, benchOpen = false, lineupOpen = false, moreOpen = false, dayMore = false, matchesOpen = {}, lastRec = 0, bgLoaded = false, rsvps = [], reactions = [], statsId = null, lbDay = null; // sign-ups, photo reactions, team names for the next match
 function memberView() { try { return localStorage.getItem('adminView') !== '1'; } catch { return true; } }
 let view = 'play', tab = 'all', selId = null, authMode = 'in', unclaimed = [], helpShown = false, lastWin = -Infinity, manualLogout = false, lostSession = false, asMember = memberView();   // asMember: an admin seeing the app as a normal member (the default; remembered on this phone)
@@ -56,6 +56,11 @@ const niceDate = (iso, o = { weekday: 'long', day: 'numeric', month: 'short' }) 
 
 // an admin can look at the app the way a member sees it (a preview only: the server still knows who they are)
 const isAdmin = () => !!me.is_admin && !asMember;
+// a stand-in host runs one match day like an admin, on that day only (see supabase/migrations/20261204120000_night_host.sql)
+const hostOn = date => !!session && date === tzParts().date && dayHosts.some(h => h.day_date === date && h.user_id === session.user.id);
+const runs = date => isAdmin() || hostOn(date);
+const setHost = (date, uid) => act(async () => ok(await (uid ? sb.from('day_hosts').upsert({ day_date: date, user_id: uid }) : sb.from('day_hosts').delete().eq('day_date', date))),
+  () => { dayHosts = dayHosts.filter(h => h.day_date !== date); if (uid) dayHosts.push({ day_date: date, user_id: uid }); });
 const toggleView = () => { asMember = !asMember; try { localStorage.setItem('adminView', asMember ? '0' : '1'); } catch {} if (asMember && (view === 'members' || view === 'admin')) view = 'play'; render(); };
 
 // ---- who may see whose rating and stats: players decide for themselves, admins see everything. Guests (no account) are shared.
@@ -79,7 +84,7 @@ const canSee = pid => isAdmin() || player(pid).user === session.user.id || shari
 async function refresh() {
   if (!session) return;
   const seq = changeSeq;
-  const [p, d, m, sc, rs, rx, sd, pd, rc, ch, cr, tg, ul, dp] = await Promise.all([
+  const [p, d, m, sc, rs, rx, sd, pd, rc, ch, cr, tg, ul, dp, dh] = await Promise.all([
     sb.from('players').select('*').order('id'),
     sb.from('days').select('*, matches(*)').order('id'),
     sb.from('profiles').select('*').order('name'),
@@ -94,11 +99,12 @@ async function refresh() {
     sb.from('tips').select('*').order('id', { ascending: false }),
     sb.from('rsvp_unlocks').select('*'),
     sb.from('day_photos').select('*').order('id'),
+    sb.from('day_hosts').select('*'),
   ]);
   if (pending > 0 || seq !== changeSeq) return; // taps happened while this was loading: its answer is out of date, the next re-fetch will show the truth
   std = sd.error ? null : sd.data; receipts = rc.error ? [] : rc.data; playDates = pd.error ? [] : pd.data;
   sched = !sc.error && sc.data[0] ? sc.data[0] : null;
-  rsvps = rs.error ? [] : rs.data; unlocks = ul.error ? [] : ul.data; dayPhotos = dp.error ? [] : dp.data; reactions = rx.error ? [] : rx.data; // empty until the migration has been applied
+  rsvps = rs.error ? [] : rs.data; unlocks = ul.error ? [] : ul.data; dayPhotos = dp.error ? [] : dp.data; dayHosts = dh.error ? [] : dh.data; reactions = rx.error ? [] : rx.data; // empty until the migration has been applied
   chat = ch.error ? [] : ch.data.reverse(); chatRx = cr.error ? [] : cr.data; tips = tg.error ? [] : tg.data;
   db.players = ok(p).map(x => ({ id: x.id, name: x.name, avatar: x.avatar, removed: !x.active, user: x.user_id, by: x.created_by, at: x.created_at }));
   db.days = ok(d).sort((a, b) => a.closed === b.closed ? (a.closed ? (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) : 0) : a.closed ? -1 : 1).map(x => ({ id: x.id, date: x.date, order: x.player_order, mode: x.mode, rotFrom: x.rot_from || 0, quickFrom: x.quick_from ?? null, started: x.started, closed: x.closed,
@@ -539,10 +545,10 @@ const changeLineup = (id, leaving) => {
 const myPid = () => (db.players.find(p => p.user === session.user.id) || {}).id;
 const standsIn = (pid, d, extra = []) => { const p = pid && player(pid); if (p && p.user) return p.user === session.user.id;
   const me_ = myPid(); return !!me_ && (extra.includes(me_) || (d.order || []).includes(me_)); };
-const canRecord = (d, x) => isAdmin() || standsIn(d.mode === 3 ? null : x.rest, d, [...x.t1, ...x.t2]);   // playing in 3: anyone of tonight
+const canRecord = (d, x) => runs(d.date) || standsIn(d.mode === 3 ? null : x.rest, d, [...x.t1, ...x.t2]);   // playing in 3: anyone of tonight
 // from the day after: an admin settles whatever is still waiting (even matches they recorded, even in member view)
 const lateForAdmin = d => !!me.is_admin && d.date < tzParts().date;
-const canConfirm = (d, m) => m.confirmed === false && m.id && (lateForAdmin(d) || m.created_by !== session.user.id && (isAdmin() || standsIn(m.confirm_player, d, [...m.t1, ...m.t2])));
+const canConfirm = (d, m) => m.confirmed === false && m.id && (lateForAdmin(d) || hostOn(d.date) || m.created_by !== session.user.id && (isAdmin() || standsIn(m.confirm_player, d, [...m.t1, ...m.t2])));
 const canAnswerFix = (d, m) => { if (m.fix_win == null) return false;
   const losers = m.win === 1 ? m.t1 : m.t2;   // the team that loses if the change goes through (the proposing admin too, if they played on it)
   return losers.some(id => (player(id) || {}).user === session.user.id) || (!losers.some(id => (player(id) || {}).user) && m.fix_by !== session.user.id && standsIn(null, d, [...m.t1, ...m.t2])); };
@@ -590,7 +596,7 @@ function nextPlayDate() { // the play date people are answering for: the next pl
 // admins: tap a date. A normal play day becomes cancelled (tap again to restore); any other day becomes an extra play day (tap again to clear)
 const markDate = iso => {
   if (!sched || iso < tzParts().date) return;
-  if (!isAdmin()) return memberExtra(iso);
+  if (!runs(iso)) return memberExtra(iso);
   const kind = markOf(iso), normal = dowOf(iso) === sched.dow, want = normal ? 'cancelled' : 'extra', clear = kind === want;
   if (want === 'extra') return extraForm(iso, clear ? playDates.find(p => p.day === iso) : null);
   return act(async () => clear ? ok(await sb.from('play_dates').delete().eq('day', iso)) : ok(await sb.from('play_dates').upsert({ day: iso, kind: want })),
@@ -673,7 +679,7 @@ function onSlides(el) {
 // calling off an extra game keeps the booking (it stays in the calendar, marked cancelled); whoever added it may do so
 // while fewer than 4 are in, admins at any time. Either can bring it back.
 const insOn = d => rsvps.filter(r => r.day_date === d && r.status === 'in').length;
-const canCallOff = d => { const p = extraOf(d); return !!p && (isAdmin() || (p.created_by === session.user.id && (p.called_off || insOn(d) < 4))); };
+const canCallOff = d => { const p = extraOf(d); return !!p && (runs(d) || (p.created_by === session.user.id && (p.called_off || insOn(d) < 4))); };
 const callOff = (day, off) => {
   if (off && !confirm(t('Cancel the extra game on {date}? The booking stays in the calendar, marked as cancelled.', { date: niceDate(day) }))) return;
   act(async () => ok(await sb.from('play_dates').update({ called_off: off }).eq('day', day)), () => { const p = extraOf(day); if (p) p.called_off = off; });
@@ -751,7 +757,7 @@ function extraForm(iso, old) {
       act(async () => ok(await sb.from('play_dates').update(ch).eq('day', iso)), () => Object.assign(old, ch));
     } else act(async () => {   // a new date: remove the old one, add the new one
       if (old) ok(await sb.from('play_dates').delete().eq('day', iso));
-      ok(await (isAdmin() ? sb.from('play_dates').upsert(row) : sb.from('play_dates').insert(row)));
+      ok(await (runs(day) ? sb.from('play_dates').upsert(row) : sb.from('play_dates').insert(row)));
     }, () => { playDates = playDates.filter(x => x.day !== iso && x.day !== day).concat(row); });
     if (moved) { if (confirm(t('Tell the WhatsApp group about the new time?'))) waShare(t('⏰ The extra game on {date} now starts at {time} (instead of {was}).', { date: niceDate(day), time: time.slice(0, 5), was }) + ' ' + appLink()); }
     else if (!old || day !== iso) { if (confirm(t('Tell the WhatsApp group?'))) shareExtra(day); }

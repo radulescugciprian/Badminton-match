@@ -402,4 +402,29 @@ update days set photo_path = null where date = '2099-03-06';   -- then the cover
 select check_that((select photo_path is null from days where date = '2099-03-06'), 'the cover of a deleted photo can be cleared');
 reset role;
 
+-- ================= a stand-in host runs one match day, on that day only =================
+insert into days (date, player_order, mode, started) select local_today(), array[1, 2, (select id from players where user_id = '00000000-0000-0000-0000-00000000000d'), (select id from players where name = 'Kid')], 4, false;
+insert into days (date, player_order, mode, started) select local_today() + 7, array[1, 2], 2, false;
+set role authenticated; select as_user((select m1 from ids));
+select must_fail($$insert into day_hosts (day_date, user_id) values (local_today(), (select m1 from ids))$$, 'row-level security');   -- only admins hand it over
+select as_user((select adm from ids));
+insert into day_hosts (day_date, user_id) values (local_today(), (select m1 from ids)), (local_today() + 7, (select m1 from ids));
+select as_user((select m1 from ids));
+update days set started = true where date = local_today();   -- at any time, like an admin
+select check_that((select started from days where date = local_today()), 'the host starts their day');
+insert into matches (day_id, n, t1, t2, rest, win) select id, 1, array[(select id from players where user_id = '00000000-0000-0000-0000-00000000000d'), (select id from players where name = 'Kid')], array[1, 2], null, 2 from days where date = local_today();
+select confirm_match((select m.id from matches m join days d on d.id = m.day_id where d.date = local_today() and m.n = 1), true);   -- recorded it themselves and confirms it
+select check_that((select m.confirmed from matches m join days d on d.id = m.day_id where d.date = local_today() and m.n = 1), 'the host confirms any match of their day');
+insert into rsvps (day_date, player_id, status) values (local_today(), 1, 'in');   -- answers for someone else (the admin)
+select check_that((select count(*) from rsvps where day_date = local_today() and player_id = 1) = 1, 'the host answers the sign-up for others');
+insert into play_dates (day, kind) values (local_today(), 'cancelled');
+delete from play_dates where day = local_today();   -- cancels the night and takes it back
+update days set closed = true where date = local_today(); update days set closed = false where date = local_today();   -- closes and reopens
+select check_that(not (select closed from days where date = local_today()), 'the host reopens their day');
+select must_fail($$update days set started = true where date = local_today() + 7$$, 'play window');   -- next week's day: not yet their day
+select must_fail($$insert into play_dates (day, kind) values (local_today() + 7, 'cancelled')$$, 'row-level security');
+select check_that(rows_changed($$delete from days where date = local_today()$$) = 0, 'no admin powers beyond the night (deleting a day)');
+select must_fail($$select propose_fix((select m.id from matches m join days d on d.id = m.day_id where d.date = local_today() and m.n = 1))$$, 'Admins only');
+reset role;
+
 select 'sql rights tests ok' as result;

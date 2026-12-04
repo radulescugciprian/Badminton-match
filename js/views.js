@@ -28,7 +28,7 @@ function profileView() {
   const pst = mine && ms && { rating: ratingOf(an, mine.id), p: ms.p, w: ms.w };
   const row = (k, icon, label, value) => `<button class="srow" data-row="${k}" aria-expanded="${profPanel === k}" onclick="profPanel=profPanel==='${k}'?'':'${k}';render()"><span>${icon} ${label}</span><span class="mut">${value} ${profPanel === k ? '▾' : '›'}</span></button>`;
   const panel = (k, html) => profPanel === k ? `<div class="spanel">${html}</div>` : '';
-  const games = mine ? slideDates().map(d => { const a = answerOf(mine.id, d), open = rsvpPhase(d) === 'open' || isAdmin();
+  const games = mine ? slideDates().map(d => { const a = answerOf(mine.id, d), open = rsvpPhase(d) === 'open' || runs(d);
     return `<div class="member"><span>${esc(niceDate(d))} · ${hhmm(playMinsOn(d))}${extraOf(d) ? ` <span class="tag">${t('Extra game')}</span>` : ''}</span>
       ${open ? `<span class="seg mini"><button class="${a === 'in' ? 'on' : ''}" onclick="setRsvp(${mine.id}, ${a === 'in' ? 'null' : "'in'"}, '${d}')">✅</button><button class="${a === 'out' ? 'on' : ''}" onclick="setRsvp(${mine.id}, ${a === 'out' ? 'null' : "'out'"}, '${d}')">❌</button></span>` : `<span class="mut">🔒</span>`}</div>`; }).join('') : '';
   return `<div class="top"><button class="link" onclick="go(prevView)">← ${t('Back')}</button></div><h1>${t('Your profile')}</h1>
@@ -59,7 +59,7 @@ function profileView() {
 }
 
 function rsvpCard(date = nextPlayDate(), first = true) {
-  const mine = db.players.find(p => p.user === session.user.id), act_ = db.players.filter(p => !p.removed), admin = isAdmin();
+  const mine = db.players.find(p => p.user === session.user.id), act_ = db.players.filter(p => !p.removed), admin = runs(date);
   const ans = id => answerOf(id, date), icon = id => ({ in: '✅', out: '❌' }[ans(id)] || '⏳');
   const by = deadlineText(date), phase = rsvpPhase(date), late = mine && unlockOf(mine.id, date), locked = phase !== 'open' && !admin && !(late && late.opened);
   if (phase === 'hidden' && !admin && !(late && late.opened)) return '';
@@ -68,6 +68,7 @@ function rsvpCard(date = nextPlayDate(), first = true) {
   const open = rsvpIsOpen(date);
   return `<div class="card rsvp ${dayTint(date)}" data-day="${date}"><div class="rhead"><div><div class="mut" style="margin:0;font-size:var(--fs-sm)">${first ? t('Next match day') : extraOf(date) ? t('Extra game') : t('Later')}</div><b>${niceDate(date)}${extraOf(date) && extraOf(date).play_time ? ' · ' + hhmm(playMinsOn(date)) : ''}</b>${movedNote(date)}<span class="mut rcount">${t('{n} in', { n })}</span></div>
       <span><button class="link" onclick="shareSignup('${date}')" aria-label="${t('Share on WhatsApp')}" title="${t('Share on WhatsApp')}">💬</button><button class="link" onclick="go('calendar')" aria-label="${t('Calendar')}">📅</button><button class="link" onclick="toggleRsvp('${date}')" aria-expanded="${open}">${open ? '▴' : '▾'} ${t('Details')}</button></span></div>
+    ${(h => h ? `<p class="mut hostline">🔑 ${h.user_id === session.user.id && hostOn(date) ? t('You are the host today: you run the night like an admin.') : t('Host: {name}', { name: hostName(h) })}</p>` : '')(dayHosts.find(x => x.day_date === date))}
     ${extraOf(date) && canCallOff(date) ? `<button class="link" onclick="callOff('${date}', true)">🚫 ${t('Cancel this game')}</button>` : ''}
     ${mine && locked ? `<p class="mut" style="margin:8px 0 0">🔒 ${t('Answers closed at {time}.', { time: by })}</p>
       ${late ? `<p class="mut" style="margin:4px 0 0">⏳ ${t('You asked an admin to open it for you.')}</p>` : `<button class="link" onclick="askUnlock(${mine.id}, '${date}')">🔓 ${t('Ask an admin to change my answer')}</button>`}` : ''}
@@ -85,7 +86,7 @@ function rsvpCard(date = nextPlayDate(), first = true) {
 }
 
 // the play days in the swipe cards (a member no longer sees today's card once the sign-up is hidden)
-const slideDates = () => upcomingPlayDates(3).filter(d => isAdmin() || rsvpPhase(d) !== 'hidden');
+const slideDates = () => upcomingPlayDates(3).filter(d => runs(d) || rsvpPhase(d) !== 'hidden');
 const dayTint = d => extraOf(d) ? 'extra' : 'regular';
 // a later play day: everyone's answers for that day, players who are in first (read-only)
 function laterList(d) {
@@ -150,7 +151,7 @@ function backfillView() {
 }
 
 function setup(d) {
-  const m = d.mode, o = d.order, first = nextTeams(d), admin = isAdmin();
+  const m = d.mode, o = d.order, first = nextTeams(d), admin = runs(d.date);
   const date = nextPlayDate(), ins = o.filter(id => answerOf(id, date) === 'in').length, auto = ins >= 3, icon = id => ({ in: '✅', out: '❌' }[answerOf(id, date)] || '⏳');
   const open = admin || startOpen(), arrange = admin || date === tzParts().date;
   // the swipe cards pick the day; the list below belongs to that day (the editable line-up only exists for the next match day)
@@ -220,7 +221,7 @@ function matchList(d, where) {
 }
 
 function play() {
-  const d = cur(), n = d.matches.length, admin = isAdmin();
+  const d = cur(), n = d.matches.length, admin = runs(d.date);
   if (!d.started) return setup(d);
   if (d.closed) {
     return `<h1>${t('Results')}</h1><p class="mut">${esc(niceDate(d.date))} · ${tp('{n} matches', n)}</p>
@@ -531,6 +532,15 @@ function membersView() {
 // every admin tool on one page (opened from the top bar)
 // Admin tools: a status card, then a grouped list. Big sections (players, accounts, usage, log) open as their own page,
 // small settings (schedule, times, background, icons) open as a panel under their row.
+// admins hand a match day to a member who plays (when they do not): for that day only, like an admin for that night
+const hostName = h => esc((db.players.find(p => p.user === h.user_id) || members.find(m => m.id === h.user_id) || { name: '?' }).name || (members.find(m => m.id === h.user_id) || {}).username || '?');
+function hostPanel() {
+  const nights = id => db.days.filter(d => d.order.includes(id) && d.matches.length).length;   // the regulars first
+  const who = db.players.filter(p => p.user && !p.removed && p.user !== session.user.id && !(members.find(m => m.id === p.user) || {}).is_admin).sort((a, b) => nights(b.id) - nights(a.id) || a.name.localeCompare(b.name));
+  return `<p class="mut" style="margin:0 0 8px">${t('Not playing? Hand one member the running of that match day: they start and arrange it, record, undo and confirm matches, manage the sign-up and can move or cancel it. Only on that day.')}</p>
+    ${upcomingPlayDates(4).map(d => { const h = dayHosts.find(x => x.day_date === d);
+      return `<label class="field">${esc(niceDate(d))}<select onchange="setHost('${d}', this.value)"><option value="">${t('Nobody (an admin runs it)')}</option>${who.map(p => `<option value="${p.user}" ${h && h.user_id === p.user ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`; }).join('')}`;
+}
 function adminView() {
   const d = cur(), o = d.order, own = id => db.players.find(p => p.user === id), back = `<div class="top"><button class="link" onclick="adminPage='';render()">← ${t('Admin tools')}</button></div>`;
   if (adminPage === 'players') return back + `<h1>${t('Players')}</h1><div class="card" style="padding:4px 16px">${db.players.filter(p => !p.removed).map(p => `<div class="member"><span>${av(p.id, 28)} ${esc(p.name)} ${p.user ? '' : `<span class="tag">${t('no account')}</span>`}</span>
@@ -559,6 +569,7 @@ function adminView() {
     <h2 class="sgroup">${t('People')}</h2><div class="card slist">
       ${row('players', '👥', t('Players'), db.players.filter(p => !p.removed).length, true)}${row('accounts', '🔑', t('Accounts'), members.length, true)}</div>
     <h2 class="sgroup">${t('Games and schedule')}</h2><div class="card slist">
+      ${row('host', '🔑', t('Stand-in host'), (h => h ? `${esc(niceDate(h.day_date))} · ${hostName(h)}` : '—')(dayHosts.filter(h => h.day_date >= tzParts().date).sort((a, b) => a.day_date < b.day_date ? -1 : 1)[0]))}${panel('host', hostPanel())}
       ${sched ? row('schedule', '🗓', t('Play schedule'), `${esc(dayName(sched.dow))} ${hhmm(pm)}`) + panel('schedule', `<form onsubmit="saveSchedule(event)">
         <label class="field">${t('Play day')}<select name="dow">${[1, 2, 3, 4, 5, 6, 0].map(x => `<option value="${x}" ${x === sched.dow ? 'selected' : ''}>${dayName(x)}</option>`).join('')}</select></label>
         <label class="field">${t('Play time')}${timeSel('time', pm)}</label>
@@ -959,7 +970,7 @@ const coin = (k, c, cls = '') => `<span class="coin ${cls}" style="--c:${COINC[c
 const medal = i => coin(String(i + 1), ['gold', 'silver', 'bronze'][i]);
 const svgIcon = (k, cls = '') => `<svg class="lic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINE[k]}</svg>`;
 const ICON = svgIcon, topIcon = svgIcon;   // one icon family: line icons that follow the light or dark theme
-const NAV = { play: () => ICON('play') + '<span>' + t('Play') + (session && loaded && (invites().length || resultCards() || (isAdmin() && unlocks.some(u => !u.opened && u.day_date >= tzParts().date))) ? ' •' : '') + '</span>', board: () => ICON('board') + '<span>' + t('Board') + '</span>',
+const NAV = { play: () => ICON('play') + '<span>' + t('Play') + (session && loaded && (invites().length || resultCards() || (unlocks.some(u => !u.opened && runs(u.day_date) && u.day_date >= tzParts().date))) ? ' •' : '') + '</span>', board: () => ICON('board') + '<span>' + t('Board') + '</span>',
   group: () => svgIcon(chatOn ? 'chat' : 'members') + '<span>' + t('Group') + '</span>' + (session && loaded && chatOn && chatUnread() ? `<i class="cbadge">${chatUnread()}</i>` : ''), photos: () => ICON('photos') + '<span>' + t('Photos') + '</span>', stats: () => ICON('stats') + '<span>' + t('Stats') + '</span>' };
 
 // an empty screen: an icon, what is missing, how it fills up, and the next step
