@@ -216,8 +216,12 @@ function resultCards() {
 function matchList(d, where) {
   const side = (m, k) => { const ids = k === 1 ? m.t1 : m.t2, nm = m['team' + k + '_name'];
     return `${m.win === k ? '🏆 ' : ''}${nm ? `<b>${esc(nm)}</b> (${pair(ids)})` : pair(ids)}`; };
+  // the rating points each match was worth: the winners got them, the losers lost as many (not shown when a winner hides their rating)
+  const log = new Map(analyse(db.days, db.players).log.filter(e => e.day === d.id).map(e => [e.n, e]));
+  const pts = m => { const x = log.get(m.n), w = m.win === 1 ? m.t1 : m.t2, p = x && !w.some(ratingHidden) ? Math.round(K_FACTOR * (1 - x.chance)) : 0;
+    return p ? `<span class="mpts" title="${t('Rating points won: {n}', { n: p })}" aria-label="${t('Rating points won: {n}', { n: p })}">+${p}</span>` : ''; };
   return `<details class="fold" ${matchesOpen[where] ? 'open' : ''} ontoggle="matchesOpen['${where}']=this.open"><summary>${t('Matches')} (${d.matches.length})</summary><div class="card" style="padding:4px 16px">${d.matches.map(m => `<div class="mrow"><span class="r">${m.n}</span><span class="kind ${m.t1.length === 1 ? 'single' : 'double'}">${m.t1.length === 1 ? '1v1' : '2v2'}</span>
-    <span style="flex:1">${side(m, 1)} <span class="mut">${t('vs')}</span> ${side(m, 2)}</span><span class="mut">${m.created_at ? new Date(m.created_at).toLocaleTimeString(LOCALE[lang], { hour: '2-digit', minute: '2-digit' }) : ''}</span>${m.fix_win != null ? `<span class="mstate">⏳ ${t('change waiting')}</span>` : m.confirmed === false ? `<span class="mstate">⏳ ${t('to confirm')}</span>` : (d.closed || d.date < tzParts().date) && isAdmin() && m.id ? `<button class="link mfix" onclick="proposeFix(${d.id}, ${m.n})" aria-label="${t('Change the winner of match {n}', { n: m.n })}">✎</button>` : ''}</div>`).join('')}</div></details>`;
+    <span style="flex:1">${side(m, 1)} <span class="mut">${t('vs')}</span> ${side(m, 2)}</span>${pts(m)}<span class="mut">${m.created_at ? new Date(m.created_at).toLocaleTimeString(LOCALE[lang], { hour: '2-digit', minute: '2-digit' }) : ''}</span>${m.fix_win != null ? `<span class="mstate">⏳ ${t('change waiting')}</span>` : m.confirmed === false ? `<span class="mstate">⏳ ${t('to confirm')}</span>` : (d.closed || d.date < tzParts().date) && isAdmin() && m.id ? `<button class="link mfix" onclick="proposeFix(${d.id}, ${m.n})" aria-label="${t('Change the winner of match {n}', { n: m.n })}">✎</button>` : ''}</div>`).join('')}</div></details>`;
 }
 
 function play() {

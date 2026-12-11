@@ -16,6 +16,8 @@ run('admin tools', async h => {
   // match times are recorded and shown
   await A.click('.seg >> text=Day'); await A.click('summary:has-text("Matches")'); await A.waitForSelector('.mrow');
   assert(/\d\d:\d\d/.test(await A.textContent('.mrow')), 'a time next to each match');
+  assert(/^\+\d+$/.test((await A.textContent('.mrow .mpts')).trim()) && await A.locator('.mrow .mpts').count() === await A.locator('.mrow').count(), 'the rating points each match was worth');
+  assert.equal(+(await A.textContent('.mrow .mpts')).trim().slice(1), 16, 'the first match of equals is worth 16 (half of 32)');
   assert(st.matches.every(m => m.created_at), 'matches are timestamped');
 
   // Bob (a member) undoes the last match; Anna closes the day and deletes it: all of it lands in the log, only admins can read it
