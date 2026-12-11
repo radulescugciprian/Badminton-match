@@ -201,4 +201,9 @@ assert(ratingChart([1000, 1032, 1010]).includes('1032'));
     for (const p of P) assert.deepEqual(A.shownHistory(days, P, p.id, a).map(v => v.toFixed(6)), slow(days, p.id, a).map(v => v.toFixed(6)), 'same chart');
   }
 }
+{ // ratings follow the order the nights were played, not the order of the list (a day nobody closed sits at its end)
+  const A = require('../analytics.js'), P = [1, 2, 3, 4].map(id => ({ id })), a = { id: 1, date: '2026-11-26', matches: [{ n: 1, t1: [1, 2], t2: [3, 4], win: 1 }, { n: 2, t1: [1, 3], t2: [2, 4], win: 1 }] };
+  const b = { id: 2, date: '2026-12-03', matches: [{ n: 1, t1: [1, 4], t2: [2, 3], win: 2 }, { n: 2, t1: [1, 2], t2: [3, 4], win: 2 }] };
+  assert.deepEqual([...A.analyse([b, a], P).rating].map(([k, v]) => [k, v.toFixed(6)]), [...A.analyse([a, b], P).rating].map(([k, v]) => [k, v.toFixed(6)]), 'same ratings whatever the list order');
+}
 console.log('analytics tests passed');

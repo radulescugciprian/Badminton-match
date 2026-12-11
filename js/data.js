@@ -1103,7 +1103,7 @@ const monthChamps = () => { const an = analyse(db.days, db.players);   // the ch
     .map(ym => { const g = ratingGains(monthDays(ym), 'doubles', an), r = g.find(x => x.p >= 3) || g[0]; return r && { ym, id: r.id }; }).filter(Boolean); };
 const monthName = ym => new Date(ym + '-15T12:00:00Z').toLocaleDateString(LOCALE[lang], { month: 'long', year: 'numeric', timeZone: 'UTC' });
 let lbMonth = null;
-const dayShift = n => { const days = db.days.filter(d => d.matches.length), i = Math.max(0, days.findIndex(d => d.id === selId)), cur_ = selId && i >= 0 && days[i].id === selId ? i : days.length - 1, k = Math.min(days.length - 1, Math.max(0, cur_ + n)); selId = days[k] && days[k].id; render(); };
+const dayShift = n => { const days = db.days.filter(d => d.matches.length).sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : x.id - y.id), i = Math.max(0, days.findIndex(d => d.id === selId)), cur_ = selId && i >= 0 && days[i].id === selId ? i : days.length - 1, k = Math.min(days.length - 1, Math.max(0, cur_ + n)); selId = days[k] && days[k].id; render(); };
 const monthShift = n => { const [y, m] = (lbMonth || tzParts().date.slice(0, 7)).split('-').map(Number); lbMonth = new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); render(); };
 // all-time standings: counted by the database (standings()); while taps are still on their way the local count is used
 const allTime = () => std && pending === 0 ? std.filter(r => player(r.player_id)).map(r => ({ id: r.player_id, name: player(r.player_id).name, w: r.wins, p: r.played })).sort(byWins)

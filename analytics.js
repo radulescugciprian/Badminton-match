@@ -1,6 +1,8 @@
 // Ratings, badges and pair statistics. Pure functions: everything is computed from the match log
 // (days -> matches), nothing is stored, so correcting or deleting a match fixes every number.
 const START_RATING = 1000, K_FACTOR = 32;
+// nights in the order they were played (the app's list keeps a day nobody closed at its end)
+const byDate = days => days.slice().sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : x.id - y.id);
 
 // days: [{id, date, matches: [{n, t1: [ids], t2: [ids], win: 1|2}]}] in play order; players: [{id}]
 // doubles and singles have separate ratings (rating / ratingS, hist / histS); a match only moves the rating of its own kind
@@ -20,7 +22,9 @@ function analyseRaw(days, players) {
   const dayEnd = [];                                        // rating of everyone after each day
   const log = [];                                           // every match with the winners' chance beforehand (for upsets)
   const mates = new Map(players.map(p => [p.id, new Set()]));
-  for (const d of days.filter(x => x.matches.length)) {
+  // in the order they were played: the app's list keeps a day nobody closed at the end, so sort by date here
+  const played = byDate(days.filter(x => x.matches.length));
+  for (const d of played) {
     const nd = new Map(), row = id => nd.get(id) || nd.set(id, { delta: 0, w: 0, p: 0, res: [] }).get(id);
     for (const m of d.matches) {
       const single = m.t1.length === 1, R = single ? ratingS : rating, H = single ? histS : hist;
@@ -183,7 +187,7 @@ function loyalty(days, players, season, a = analyse(days, players)) {
   const key = season + '#' + players.map(p => p.id).join() + '#' + dayKey(days);
   if (loyaltyMemo.has(key)) return loyaltyMemo.get(key);
   if (loyaltyMemo.size > 32) loyaltyMemo.clear();
-  const out = new Map(); row = id => out.get(id) || out.set(id, { bonus: 0, nights: 0, matches: 0, challenges: 0 }).get(id);
+  const out = new Map(), row = id => out.get(id) || out.set(id, { bonus: 0, nights: 0, matches: 0, challenges: 0 }).get(id);
   const ds = days.filter(d => d.matches.length && seasonKey(d.date) === season);
   for (const d of ds) for (const [id, r] of a.night.get(d.id) || []) { const x = row(id); x.nights++; x.matches += nightBonus(r) - LOYALTY.night; x.bonus += nightBonus(r); }
   for (const w of new Set(ds.map(d => mondayOf(d.date)))) for (const [id, c] of challenge(days, players, w, a).of) if (c.done) { const x = row(id); x.challenges++; x.bonus += LOYALTY.challenge; }
@@ -235,7 +239,7 @@ function challengeWins(days, players) {
 // ---- hall of fame: group records from the whole match log. Each names the day it was set (beaten only by a strictly better
 // value), so a closed night can say "new record". ids: the player(s), value: the number, day/date: when it was set.
 function records(days, players, a = analyse(days, players)) {
-  const ds = days.filter(d => d.matches.length), out = {}, set = (key, ids, value, d, better, extra) => { if (!out[key] || better(value, out[key].value)) out[key] = { key, ids, value, day: d.id, date: d.date, ...extra }; };
+  const ds = byDate(days.filter(d => d.matches.length)), out = {}, set = (key, ids, value, d, better, extra) => { if (!out[key] || better(value, out[key].value)) out[key] = { key, ids, value, day: d.id, date: d.date, ...extra }; };
   const gt = (x, y) => x > y, run = new Map(), dec = new Map(), key = ids => [...ids].sort((x, y) => x - y).join('-');
   for (const d of ds) {
     let k = null, sc = {};   // deciders: the third game of a best of 3 at 1–1 (same teams), as on the player card
@@ -279,7 +283,7 @@ function shownHistory(days, players, pid, a = analyse(days, players)) {
 // ---- card collection: you collect someone's card the first time you beat them or win with them as your partner
 function collection(days, pid) {
   const got = new Map();
-  for (const d of days) for (const m of d.matches) {
+  for (const d of byDate(days)) for (const m of d.matches) {
     const [w, l] = m.win === 1 ? [m.t1, m.t2] : [m.t2, m.t1];
     if (w.includes(pid)) for (const [ids, how] of [[w, 'partner'], [l, 'beat']]) for (const id of ids) if (id !== pid && !got.has(id)) got.set(id, { how, date: d.date });
   }
@@ -289,7 +293,7 @@ function collection(days, pid) {
 // ---- season album: stickers for one season; filling it gives that season's card a gold edge
 const ALBUM = { nights5: 5, matches20: 20, partners5: 5, beat5: 5, streak3: 3, decider: 1, singles: 1, perfect: 1, challenge: 1 };
 function album(days, players, season, pid) {
-  const ds = days.filter(d => d.matches.length && seasonKey(d.date) === season), inM = m => m.t1.includes(pid) || m.t2.includes(pid), won = m => (m.win === 1 ? m.t1 : m.t2).includes(pid);
+  const ds = byDate(days.filter(d => d.matches.length && seasonKey(d.date) === season)), inM = m => m.t1.includes(pid) || m.t2.includes(pid), won = m => (m.win === 1 ? m.t1 : m.t2).includes(pid);
   const mine = ds.flatMap(d => d.matches.filter(inM)), wins = mine.filter(won);
   let run = 0, best = 0; for (const m of mine) { run = won(m) ? run + 1 : 0; best = Math.max(best, run); }
   const have = {

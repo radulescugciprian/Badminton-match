@@ -304,7 +304,7 @@ function chatView() {
 }
 
 function board() {
-  const days = db.days.filter(d => d.matches.length), si = Math.max(0, days.findIndex(d => d.id === selId)), sel = days.find(d => d.id === selId) || days[days.length - 1];
+  const days = db.days.filter(d => d.matches.length).sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : x.id - y.id), si = Math.max(0, days.findIndex(d => d.id === selId)), sel = days.find(d => d.id === selId) || days[days.length - 1];
   const ym = lbMonth || tzParts().date.slice(0, 7), champ = monthChamps().find(c => c.ym === ym), min = tab === 'day' ? 1 : 3;
   const prevYm = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 2, 1)).toISOString().slice(0, 7), di = sel ? days.indexOf(sel) : -1;
   // every tab is about rating points: won that night, won that month (doubles and singles apart), and the rating itself (All time)
