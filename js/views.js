@@ -66,7 +66,7 @@ function rsvpCard(date = nextPlayDate(), first = true) {
   const asks = admin ? unlocks.filter(u => u.day_date === date && !u.opened && player(u.player_id)) : [];
   const n = act_.filter(p => ans(p.id) === 'in').length;
   const open = rsvpIsOpen(date);
-  return `<div class="card rsvp ${dayTint(date)}" data-day="${date}"><div class="rhead"><div><div class="mut" style="margin:0;font-size:var(--fs-sm)">${first ? t('Next match day') : extraOf(date) ? t('Extra game') : t('Later')}</div><b>${niceDate(date)}${extraOf(date) && extraOf(date).play_time ? ' · ' + hhmm(playMinsOn(date)) : ''}</b>${movedNote(date)}<span class="mut rcount">${t('{n} in', { n })}</span></div>
+  return `<div class="card rsvp ${dayTint(date)}" data-day="${date}"><div class="rhead"><div><div class="mut" style="margin:0;font-size:var(--fs-sm)">${first ? t('Next match day') : extraOf(date) ? t('Extra game') : t('Later')}</div><b>${niceDate(date)}${extraOf(date) && extraOf(date).play_time ? ' · ' + hhmm(playMinsOn(date)) : ''}</b>${movedNote(date)}<span class="mut rcount">${t('{n} in', { n })}${(m => m > 0 && m <= 60 && mine && !ans(mine.id) ? ` · <b class="soon">${t('closes in {n} min', { n: Math.ceil(m) })}</b>` : '')(phase === 'open' ? closesIn(date) : 0)}</span></div>
       <span><button class="link" onclick="shareSignup('${date}')" aria-label="${t('Share on WhatsApp')}" title="${t('Share on WhatsApp')}">💬</button><button class="link" onclick="go('calendar')" aria-label="${t('Calendar')}">📅</button><button class="link" onclick="toggleRsvp('${date}')" aria-expanded="${open}">${open ? '▴' : '▾'} ${t('Details')}</button></span></div>
     ${(h => h ? `<p class="mut hostline hang">🔑 ${h.user_id === session.user.id && hostOn(date) ? t('You are the host today: you run the night like an admin.') : t('Host: {name}', { name: hostName(h) })}</p>` : '')(dayHosts.find(x => x.day_date === date))}
     ${extraOf(date) && canCallOff(date) ? `<button class="link" onclick="callOff('${date}', true)">🚫 ${t('Cancel this game')}</button>` : ''}
@@ -256,7 +256,7 @@ function play() {
     <p class="num">${t('Match {n}', { n: n + 1 })}</p>
     ${newTeams ? `<div class="newteams" role="status" data-key="${d.id}:${n}"><span class="ntic" aria-hidden="true">${svgIcon('undo')}</span><span><b>${t('New teams')}</b> <span class="mut">${t('New partners from this match')}</span></span></div>` : ''}
     <div class="teams">${team(1)}${team(2)}</div>
-    ${may ? '' : `<p class="mut whorec" role="status">🔒 ${rest && player(rest).user ? t('{name} is resting and records this match.', { name: name(rest) }) : t('A player of tonight records this match.')}</p>`}
+    ${may ? '' : `<p class="mut whorec hang" role="status">🔒 ${rest && player(rest).user ? t('{name} is resting and records this match.', { name: name(rest) }) : t('A player of tonight records this match.')}</p>`}
     ${rest ? `<div class="rest" data-pid="${rest}">${av(rest, 22)} <span class="lbl">${t('Resting:')} <b>${name(rest)}</b></span></div>` : ''}
     <div class="noteslot">${lw ? `<div class="toast">✓ ${pair(lw.win === 1 ? lw.t1 : lw.t2)} <button class="link" onclick="lastRec=0;undo()">↶ ${t('Undo')}</button></div>` : `<div class="upnext"><b>${t('Next')}:</b> ${n1 === n2 ? n1 : `<div>${t('If team {n} wins: {m}', { n: 1, m: n1 })}</div><div>${t('If team {n} wins: {m}', { n: 2, m: n2 })}</div>`}</div>`}</div>
     <div class="pbtns"><button class="link closeday" onclick="closeDay()" ${n ? '' : 'disabled'}>🏁 ${t('Close day')}</button></div>
@@ -316,7 +316,7 @@ function board() {
   const move = (id, i) => { const p = prevRank.get(id); return !p || p === i + 1 ? '' : p > i + 1 ? `<span class="up">▲${p - i - 1}</span>` : `<span class="down">▼${i + 1 - p}</span>`; };
   const rowOf = (r, i) => `<button class="rank brow ${mine && r.id === mine.id ? 'me' : ''}" onclick="boardOpen=boardOpen===${r.id}?null:${r.id};render()"><span class="r">${i === null ? '–' : i + 1}</span>${av(r.id, 32)}
       <span class="bn"><b>${esc(r.name)}</b>${tab === 'day' ? `<span class="form">${form(r.id)}</span>` : `<small class="mut">${tp('{n} matches', r.p)}</small>`}</span><span class="mut" style="margin:0">${r.w}–${r.p - r.w}</span><b>${sign(r.gain)}</b>${i === null ? '' : move(r.id, i)}</button>${boardOpen === r.id ? miniProfile(player(r.id)) : ''}`;
-  const podium = [[0, '#facc15', 120], [1, '#cbd5e1', 90], [2, '#d97706', 64]].map(([i, c, h]) => ranked[i] ?
+  const podium = [[0, 'var(--medal1)', 120], [1, 'var(--medal2)', 90], [2, 'var(--medal3)', 64]].map(([i, c, h]) => ranked[i] ?
     `<div class="pod" onclick="boardOpen=boardOpen===${ranked[i].id}?null:${ranked[i].id};render()"><div class="medal">${coin('medal', ['gold', 'silver', 'bronze'][i])}</div>${av(ranked[i].id)}<div class="pn">${esc(ranked[i].name)}</div>
      <div class="pw">${sign(ranked[i].gain)} · ${ranked[i].w}–${ranked[i].p - ranked[i].w}</div>
      <div class="bar" style="--c:${c};--h:${h}px">${i + 1}</div></div>` : '<div class="pod"></div>');
@@ -351,7 +351,7 @@ function ratingList() {
   const kindSeg = hasS ? `<div class="seg mini2">${[['doubles', t('Doubles')], ['singles', t('Singles')]].map(([k, l]) => `<button class="${kind === k ? 'on' : ''}" onclick="boardKind='${k}';render()">${l}</button>`).join('')}</div>` : '';
   if (!ranked.length) return kindSeg + emptyState('board', t('No matches yet.'), t('Ratings start at 1000 and move with every result.'), `<button class="primary" onclick="go('play')">${t('Go to Play')}</button>`);
   const shown = ranked.filter(p => canSee(p.id) && !ratingHidden(p.id)), hidden = ranked.filter(p => !canSee(p.id) && !ratingHidden(p.id)), relaxed = ranked.filter(p => ratingHidden(p.id));
-  const pod = [[0, '#facc15', 120], [1, '#cbd5e1', 90], [2, '#d97706', 64]].map(([i, c, h]) => shown[i] ? `<div class="pod" onclick="openStats(${shown[i].id})"><div class="medal">${coin('medal', ['gold', 'silver', 'bronze'][i])}</div>${av(shown[i].id)}<div class="pn">${esc(shown[i].name)}</div>
+  const pod = [[0, 'var(--medal1)', 120], [1, 'var(--medal2)', 90], [2, 'var(--medal3)', 64]].map(([i, c, h]) => shown[i] ? `<div class="pod" onclick="openStats(${shown[i].id})"><div class="medal">${coin('medal', ['gold', 'silver', 'bronze'][i])}</div>${av(shown[i].id)}<div class="pn">${esc(shown[i].name)}</div>
     <div class="pw">${Math.round(shownR(shown[i].id))}</div><div class="bar" style="--c:${c};--h:${h}px">${i + 1}</div></div>` : '<div class="pod"></div>');
   return kindSeg + `<div class="podium">${pod[1]}${pod[0]}${pod[2]}</div><p class="mut">${t('Everyone starts at 1000. Beat a stronger team and you gain more.')}</p><div class="card" style="padding:4px 16px">${shown.map((p, i) => {
     const dl = lastMove(p.id);
@@ -969,7 +969,7 @@ function pageIn(from, to) {
     { duration: fade ? 160 : 240, easing: EASE, fill: 'backwards' }));
 }
 // a coin for something you earned: a solid icon (COIN) or a place number on a metal-style disc in the item's colour
-const COINC = { gold: '#c9a227', silver: '#9aa3ae', bronze: '#b8743a', orange: '#ea580c', violet: '#7c3aed', pink: '#db2777', blue: '#2563eb', teal: '#0f766e', green: '#16a34a', slate: '#475569' };
+const COINC = { gold: '#c9a227', silver: '#9aa3ae', bronze: '#b8743a', orange: '#ea580c', violet: '#7c3aed', pink: '#db2777', blue: '#2563eb', teal: '#0f766e', green: '#16a34a', slate: '#4b5f55' };
 const coin = (k, c, cls = '') => `<span class="coin ${cls}" style="--c:${COINC[c] || c}" aria-hidden="true">${/^\d$/.test(k) ? `<b>${k}</b>` : `<svg viewBox="0 0 256 256" fill="currentColor"><path d="${COIN[k]}"/></svg>`}</span>`;
 const medal = i => coin(String(i + 1), ['gold', 'silver', 'bronze'][i]);
 const svgIcon = (k, cls = '') => `<svg class="lic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINE[k]}</svg>`;

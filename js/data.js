@@ -787,6 +787,8 @@ function deadlineText(date) {
   const d = new Date(p.answer_by), day = d.toLocaleDateString('en-CA', { timeZone: sched.tz }), time = d.toLocaleTimeString(LOCALE[lang], { timeZone: sched.tz, hour: '2-digit', minute: '2-digit' });
   return day === date ? time : niceDate(day) + ' ' + time;
 }
+// minutes left to answer for that day (an extra game's own deadline, else the weekly schedule's)
+const closesIn = date => { const p = extraOf(date); return p && p.answer_by ? (Date.parse(p.answer_by) - Date.now()) / 6e4 : sched ? minsUntilPlay(date) - sched.rsvp_until_minutes : Infinity; };
 function rsvpPhase(date) {
   if (!sched) return 'open';
   const left = minsUntilPlay(date), p = extraOf(date);
