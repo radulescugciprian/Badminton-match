@@ -53,6 +53,7 @@
   .teams{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
   .team{border-radius:16px;padding:16px;text-align:center;background:var(--card);border:2px solid var(--c)}
   .team small{color:var(--c);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+  .rests{display:grid;grid-template-columns:1fr 1fr;gap:8px} .rests .rest{padding:10px 6px;font-size:var(--fs-sm)}
   .rest{text-align:center;background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:12px;margin-bottom:16px;color:var(--mut)}
   .rest b{color:var(--text)}
 

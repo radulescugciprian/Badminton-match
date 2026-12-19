@@ -8,6 +8,10 @@ const C5 = [
   [[4, 2], [5, 1], 3],
   [[5, 2], [1, 3], 4],
 ];
+// 6 players: three pairs play a mini round-robin (3 matches, each pair rests once), then new partners; after 5 rounds
+// everyone has partnered everyone. C6[i] = [team1 slots, team2 slots, [the two resting slots]]. Slot 1 stays, the others turn
+// (the circle method); with the line-up sorted by rating, round 1 pairs strongest with weakest: 1+6, 2+5, 3+4.
+const C6 = [0, 1, 2, 3, 4].flatMap(k => { const q = [6, 2, 3, 4, 5].map((_, i, a) => a[(i + k) % 5]), A = [1, q[0]], B = [q[1], q[4]], C = [q[2], q[3]]; return [[A, B, C], [B, C, A], [A, C, B]]; });
 // 4 players: nobody rests, every pairing happens once, each one played best of 3
 const C4 = [[[1, 2], [3, 4]], [[1, 3], [2, 4]], [[1, 4], [2, 3]]];
 // the best-of-3 state after these results (1/2 = winning team): how many series are done and the score of the current one
@@ -15,7 +19,7 @@ const series = wins => { let k = 0, w = [0, 0]; for (const x of wins) if (x && +
 // the teams of match i (from 0) given the results before it: 4 players change teams after a best of 3, 5 players after every match
 // 4 players: a best of 3 per pairing; from match q on (short on time) the next pairing comes after every match,
 // starting with the pairing after the one being played when the switch was made
-const cycAt = (size, wins, i, q = null) => size !== 4 ? C5[i % 5] : q === null || i < q ? C4[series(wins.slice(0, i)).k % 3]
+const cycAt = (size, wins, i, q = null) => size === 6 ? C6[i % 15] : size !== 4 ? C5[i % 5] : q === null || i < q ? C4[series(wins.slice(0, i)).k % 3]
   : (s => C4[(s.k + (s.w[0] + s.w[1] ? 1 : 0) + i - q) % 3])(series(wins.slice(0, q)));
 const today = () => new Date().toLocaleDateString('sv-SE'); // local YYYY-MM-DD
 
@@ -24,7 +28,7 @@ let db = { players: [], days: [] }, members = [], me = {}, session = null, loade
 let sched = null; // play schedule (null until loaded / before its migration): no restriction then
 let std = null, adminLog = []; // standings counted by the database (null before its migration); activity log (admins)
 let playDates = [], rsvpOpen = null, calMonth = null; // calendar marks; hand-made open/close of the sign-up card; month shown
-const DB_VERSION = 20261203; // bump together with db_version() in the newest migration
+const DB_VERSION = 20261220; // bump together with db_version() in the newest migration
 // links shared in the WhatsApp group open the app on the answer buttons for that day (?answer=YYYY-MM-DD)
 const deepLink = new URLSearchParams(location.search).get('answer');
 let unlocks = [], dayPhotos = [], dayHosts = [];   // dayPhotos: every photo of every match night ({ id, day_id, path, created_by })   // late answers: a member asked the admins to open the sign-up for them (opened: an admin did)
@@ -129,7 +133,7 @@ async function refresh() {
   const date = nextPlayDate(), answer = id => (rsvps.find(r => r.day_date === date && r.player_id === id) || {}).status;
   if (!day.started && rsvps.some(r => r.day_date === date)) {
     const rank = id => answer(id) === 'in' ? 0 : answer(id) === 'out' ? 2 : 1, order = [...day.order].sort((a, b) => rank(a) - rank(b));
-    const ins = order.filter(id => rank(id) === 0).length, mode = ins >= 3 ? Math.min(5, ins) : day.mode; // 3, 4 or 5 in = 3, 4 or 5 play
+    const ins = order.filter(id => rank(id) === 0).length, mode = ins >= 3 ? Math.min(6, ins) : day.mode; // 3 to 6 in = 3 to 6 play
     if (order.join() !== day.order.join() || mode !== day.mode) { await patchDay(day.id, { player_order: order, mode })(); return refresh(); }
   }
   loaded = true; render();
@@ -378,8 +382,10 @@ const move = (i, d) => { const day = cur(), o = [...day.order]; [o[i], o[i + d]]
   return act(patchDay(day.id, { player_order: o }), () => { day.order = o; }); };
 const setMode = n => { const day = cur(); return n <= day.order.length && act(patchDay(day.id, { mode: n }), () => { day.mode = n; }); };
 // the day gets today's date when it starts (it may have been created days earlier)
-const start = () => { const day = cur(), date = today();
-  return act(patchDay(day.id, { started: true, date }), () => Object.assign(day, { started: true, date })); };
+const start = () => { const day = cur(), date = today(), ch = { started: true, date };
+  if (day.mode === 6) { const R = analyse(db.days, db.players).rating;   // six: balanced pairs, so the line-up goes by rating (ties keep their order)
+    ch.player_order = [...day.order.slice(0, 6).sort((a, b) => R.get(b) - R.get(a)), ...day.order.slice(6)]; }
+  return act(patchDay(day.id, ch), () => Object.assign(day, { started: true, date, order: ch.player_order || day.order })); };
 const rename = async id => {
   const n = (await askText(t('Player name'), player(id).name) || '').trim().slice(0, 20);
   if (n) act(async () => ok(await sb.from('players').update({ name: n }).eq('id', id)));
@@ -556,9 +562,10 @@ function nextTeams(d) {
   if (d.mode === 2) return { t1: [d.order[0]], t2: [d.order[1]], rest: null };
   if (d.mode === 3) return winnerStays(d.order, ms);
   const [a, b, r] = cycAt(d.mode, ms.map(m => m.win), ms.length, d.quickFrom == null ? null : Math.max(0, d.quickFrom - (d.rotFrom || 0)));
+  if (d.mode === 6) return { t1: slots(d.order, a), t2: slots(d.order, b), rest: d.order[r[0] - 1], rest2: d.order[r[1] - 1] };   // a pair rests
   return { t1: slots(d.order, a), t2: slots(d.order, b), rest: r ? d.order[r - 1] : null };
 }
-// someone leaves early or arrives late: they play from / stop playing at the next match (2 to 5 players)
+// someone leaves early or arrives late: they play from / stop playing at the next match (2 to 6 players)
 const changeLineup = async (id, leaving) => {
   const d = cur(), on = d.order.slice(0, d.mode).filter(x => x !== id), off = d.order.slice(d.mode).filter(x => x !== id);
   if (leaving && !await ask(t('{name} leaves? The next matches are played without them.', { name: player(id).name }))) return;
@@ -573,7 +580,9 @@ const changeLineup = async (id, leaving) => {
 const myPid = () => (db.players.find(p => p.user === session.user.id) || {}).id;
 const standsIn = (pid, d, extra = []) => { const p = pid && player(pid); if (p && p.user) return p.user === session.user.id;
   const me_ = myPid(); return !!me_ && (extra.includes(me_) || (d.order || []).includes(me_)); };
-const canRecord = (d, x) => runs(d.date) || standsIn(d.mode === 3 ? null : x.rest, d, [...x.t1, ...x.t2]);   // playing in 3: anyone of tonight
+const canRecord = (d, x) => runs(d.date) || (x.rest2   // six: either player of the resting pair (anyone of tonight when both are guests)
+  ? [x.rest, x.rest2].includes(myPid()) || (![x.rest, x.rest2].some(id => player(id).user) && standsIn(null, d, [...x.t1, ...x.t2]))
+  : standsIn(d.mode === 3 ? null : x.rest, d, [...x.t1, ...x.t2]));   // playing in 3: anyone of tonight
 // from the day after: an admin settles whatever is still waiting (even matches they recorded, even in member view)
 const lateForAdmin = d => !!me.is_admin && d.date < tzParts().date;
 const canConfirm = (d, m) => m.confirmed === false && m.id && (lateForAdmin(d) || hostOn(d.date) || m.created_by !== session.user.id && (isAdmin() || standsIn(m.confirm_player, d, [...m.t1, ...m.t2])));
@@ -587,11 +596,14 @@ const proposeFix = async (dayId, n) => { const [, m] = findMatch(dayId, n); if (
 const answerFix = (dayId, n, yes) => { const [, m] = findMatch(dayId, n); if (m) cardDone(dayId, n, !yes), act(async () => ok(await sb.rpc('answer_fix', { mid: m.id, ok: yes })), () => { if (yes) { m.win = m.fix_win; m.confirmed = true; } m.fix_win = null; }); };
 const recordWin = team => {
   if (performance.now() - lastWin < 700) return; lastWin = performance.now(); // a double tap must not record two matches
-  const d = cur(), { t1, t2, rest } = nextTeams(d);
-  if (!canRecord(d, { t1, t2, rest })) return;
+  const d = cur(), { t1, t2, rest, rest2 } = nextTeams(d);
+  if (!canRecord(d, { t1, t2, rest, rest2 })) return;
   primeAudio();
-  const row = { day_id: d.id, n: d.matches.length + 1, t1, t2, rest: rest || null, win: team };
-  row.confirm_player = d.mode === 3 ? null : nextTeams({ ...d, matches: [...d.matches, row] }).rest || null;   // the one resting next confirms it (playing in 3: no confirmation)
+  // six: the row names no resting player (the server then lets anyone of tonight record; the app keeps it to the resting pair)
+  // shortcut: the resting pair is only enforced in the app, add a rest2 column if that ever gets abused
+  const row = { day_id: d.id, n: d.matches.length + 1, t1, t2, rest: rest2 ? null : rest || null, win: team };
+  row.confirm_player = rest2 ? [rest, rest2].find(id => id !== myPid() && player(id).user) || null   // six: the other one of the resting pair confirms
+    : d.mode === 3 ? null : nextTeams({ ...d, matches: [...d.matches, row] }).rest || null;   // the one resting next confirms it (playing in 3: no confirmation)
   return act(async () => ok(await sb.from('matches').insert(row)), () => {
     d.matches.push({ ...row, id: null, confirmed: d.mode === 3, created_by: session.user.id, created_at: new Date().toISOString() }); winShow(row); const at = lastRec = Date.now(); setTimeout(() => lastRec === at && view === 'play' && render(), UNDO_MS + 100); // the "recorded" note with the only Undo goes away after 10 s (only redraw the play screen, never a half-filled form)
   });
@@ -720,9 +732,9 @@ const shareSignup = (date = nextPlayDate()) => {
 };
 const shareExtra = day => waShare(t('🏸 {name} added an extra game on {date} at {time}. Who is in? Answer by {deadline}:', { name: (members.find(m => m.id === (extraOf(day) || {}).created_by) || me || {}).username || '', date: niceDate(day), time: sched ? hhmm(playMinsOn(day)) : '', deadline: deadlineText(day) }) + ' ' + appLink('answer=' + day));
 const shareLineup = () => {
-  const d = cur(), o = d.order, cyc = d.mode === 4 ? C4 : C5;
+  const d = cur(), o = d.order, cyc = d.mode === 6 ? C6.slice(0, 3) : d.mode === 4 ? C4 : C5;
   if (d.mode === 3) { const m = nextTeams(d); return waShare('🏸 ' + t('Today\'s matches') + '\n1. ' + `${plain(m.t1)} ${t('vs')} ${plain(m.t2)} (${t('{name} rests', { name: player(m.rest).name })})` + '\n' + t('Winner stays on, at most 3 games in a row.') + '\n' + appLink()); }
-  waShare('🏸 ' + t('Today\'s matches') + '\n' + cyc.map(([a, b, r], i) => `${i + 1}. ${plain(slots(o, a))} ${t('vs')} ${plain(slots(o, b))}${r ? ` (${t('{name} rests', { name: player(o[r - 1]).name })})` : ''}`).join('\n') + (d.mode === 4 ? '\n' + t('Best of 3, then change teams.') : '') + '\n' + appLink());
+  waShare('🏸 ' + t('Today\'s matches') + '\n' + cyc.map(([a, b, r], i) => `${i + 1}. ${plain(slots(o, a))} ${t('vs')} ${plain(slots(o, b))}${r ? ` (${t('{name} rests', { name: [].concat(r).map(x => player(o[x - 1]).name).join(' & ') })})` : ''}`).join('\n') + (d.mode === 4 ? '\n' + t('Best of 3, then change teams.') : d.mode === 6 ? '\n' + t('Then new partners, every 3 matches.') : '') + '\n' + appLink());
 };
 const memberExtra = iso => {
   const p = playDates.find(x => x.day === iso), me_ = session.user.id;

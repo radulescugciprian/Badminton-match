@@ -170,11 +170,11 @@ function setup(d) {
   const lastCard = lastTop ? `<button class="card lastnight" onclick="tab='day';selId=${last.id};go('board')"><span class="mut">${t('Last match day')} · ${esc(niceDate(last.date))}</span><span>⭐ <b>${name(lastTop.id)}</b> · ${tp('{n} matches', last.matches.length)}</span><span class="go">›</span></button>` : '';
   return `<h1 class="vh">${t('Play')}</h1>${lastCard}${calledOffCards()}${inviteCards()}<div class="dayzone ${dayTint(sel)}">${rsvpSlides()}${sel !== date ? laterList(sel) : `${rsvps.some(x => x.day_date === date) && ins < 3 ? `<p class="mut">${t('Only {n} confirmed so far, you need at least 3.', { n: ins })}</p>` : ''}
       ${auto || !arrange ? '' : `<div class="seg pcount" style="margin:0 0 12px"><button class="${m === 3 ? 'on' : ''}" onclick="setMode(3)" ${o.length < 3 ? 'disabled' : ''}>${t('3 players')}</button><button class="${m === 4 ? 'on' : ''}" onclick="setMode(4)">${t('4 players')}</button>
-        <button class="${m === 5 ? 'on' : ''}" onclick="setMode(5)" ${o.length < 5 ? 'disabled' : ''}>${t('5 players')}</button></div>`}
+        <button class="${m === 5 ? 'on' : ''}" onclick="setMode(5)" ${o.length < 5 ? 'disabled' : ''}>${t('5 players')}</button>${o.length >= 6 ? `<button class="${m === 6 ? 'on' : ''}" onclick="setMode(6)">${t('6 players')}</button>` : ''}</div>`}
       <ol>${o.slice(0, m).map((id, i) => rowOf(id, i)).join('')}</ol>
       ${!sched || minsUntilPlay(date) <= 15 ? `<div class="next"><small>${t('Match {n}', { n: 1 })}</small>
         <div class="vs"><b style="--c:var(--t1)">${pair(first.t1)}</b><span>${t('vs')}</span><b style="--c:var(--t2)">${pair(first.t2)}</b></div>
-        ${first.rest ? `<div class="rs">${t('Resting:')} <b>${name(first.rest)}</b></div>` : ''}<button class="link wa" onclick="shareLineup()">💬 ${t('Share the line-up on WhatsApp')}</button></div>` : ''}
+        ${first.rest ? `<div class="rs">${t('Resting:')} <b>${pair([first.rest, first.rest2].filter(Boolean))}</b></div>` : ''}${m === 6 ? `<p class="mut" style="margin:6px 0 0">${t('Six players: when you start, the pairs are balanced by rating.')}</p>` : ''}<button class="link wa" onclick="shareLineup()">💬 ${t('Share the line-up on WhatsApp')}</button></div>` : ''}
       <button class="add" onclick="addPlayer()">${t('+ Add guest player (no account)')}</button>
       ${challengeCard()}
       ${idle.length ? `<details class="fold"><summary>${t('Guests who have not played lately')} (${idle.length})</summary><div class="chips">${idle.map(p => `<button class="chip" onclick="bringBack(${p.id})">${av(p.id, 22)} ${esc(p.name)} +</button>`).join('')}</div></details>` : ''}
@@ -238,26 +238,27 @@ function play() {
       ${closedExtras(d)}${rsvpCard()}${matchList(d, 'closed')}
       <div class="quietacts"><button class="link" onclick="newDayBtn()">${t('Start next match day')}</button>${admin ? `<button class="link" onclick="reopenDay()">${t('Reopen day')}</button>` : ''}</div>`;
   }
-  const { t1, t2, rest } = nextTeams(d), ms = d.matches.slice(d.rotFrom || 0), bo3 = series(ms.map(m => m.win)).w;
+  const { t1, t2, rest, rest2 } = nextTeams(d), ms = d.matches.slice(d.rotFrom || 0), bo3 = series(ms.map(m => m.win)).w;
   const streak = ms.slice().reverse().findIndex(m => ![...m.t1, ...m.t2].includes(t1[0])); // games in a row the player staying on has played
   const quick = d.mode === 4 && d.quickFrom != null && n >= d.quickFrom;   // short on time: one match per pairing
-  const rule = d.mode === 3 ? t('Winner stays · game {n}/3', { n: (streak < 0 ? ms.length : streak) + 1 }) : quick ? t('One match per pairing') : d.mode === 4 ? t('Best of 3: {a}–{b}', { a: bo3[0], b: bo3[1] }) : '';
+  const rule = d.mode === 6 ? t('Round {r} · match {m} of 3', { r: Math.floor(ms.length / 3) % 5 + 1, m: ms.length % 3 + 1 }) : d.mode === 3 ? t('Winner stays · game {n}/3', { n: (streak < 0 ? ms.length : streak) + 1 }) : quick ? t('One match per pairing') : d.mode === 4 ? t('Best of 3: {a}–{b}', { a: bo3[0], b: bo3[1] }) : '';
   // the match after this one, for either result (they differ with "winner stays" and at the end of a best of 3)
   const peek = w => nextTeams({ ...d, matches: [...d.matches, { t1, t2, rest, win: w }] }), vs = m => `${pair(m.t1)} <span class="mut">${t('vs')}</span> ${pair(m.t2)}`;
   const [n1, n2] = [vs(peek(1)), vs(peek(2))];
-  const may = canRecord(d, { t1, t2, rest });   // the resting player records (anyone of the night when nobody rests or a guest rests)
+  const may = canRecord(d, { t1, t2, rest, rest2 });   // the resting player records (anyone of the night when nobody rests or a guest rests)
   const team = k => `<button class="team" style="--c:var(--t${k})" onclick="recordWin(${k})" ${may ? '' : 'disabled'}><small>${k === 1 ? t('Team 1') : t('Team 2')}</small>${(k === 1 ? t1 : t2).map(who).join('')}<span class="wbar">🏆 ${k === 1 ? t('Team 1 Wins') : t('Team 2 Wins')}</span></button>`;
   const fresh = n && Date.now() - lastRec < UNDO_MS, lw = fresh && d.matches[n - 1];   // only whoever recorded it, for 10 s
   // new teams: the pairing that just played a series (2 matches or more, e.g. a best of 3) gives way to new partners
   const pk = m => [m.t1, m.t2].map(x => [...x].sort().join('+')).sort().join(' v '), last = d.matches[n - 1];
-  const run = last ? d.matches.slice().reverse().findIndex(m => pk(m) !== pk(last)) : 0, newTeams = last && (run < 0 ? n : run) >= 2 && pk({ t1, t2 }) !== pk(last);
+  const run = last ? d.matches.slice().reverse().findIndex(m => pk(m) !== pk(last)) : 0, newTeams = last && (d.mode === 6 ? ms.length > 0 && ms.length % 3 === 0 : (run < 0 ? n : run) >= 2 && pk({ t1, t2 }) !== pk(last));   // six: new partners every round
   return `<h1 class="vh">${t('Play')}</h1><div class="stage">
     <div class="pchips"><span>${t1.length === 1 ? t('Singles') : t('Doubles')}</span>${rule ? `<span>${rule}</span>` : ''}<span>${t('{n} played', { n })}</span></div>
     <p class="num">${t('Match {n}', { n: n + 1 })}</p>
     ${newTeams ? `<div class="newteams" role="status" data-key="${d.id}:${n}"><span class="ntic" aria-hidden="true">${svgIcon('undo')}</span><span><b>${t('New teams')}</b> <span class="mut">${t('New partners from this match')}</span></span></div>` : ''}
     <div class="teams">${team(1)}${team(2)}</div>
-    ${may ? '' : `<p class="mut whorec hang" role="status">🔒 ${rest && player(rest).user ? t('{name} is resting and records this match.', { name: name(rest) }) : t('A player of tonight records this match.')}</p>`}
-    ${rest ? `<div class="rest" data-pid="${rest}">${av(rest, 22)} <span class="lbl">${t('Resting:')} <b>${name(rest)}</b></span></div>` : ''}
+    ${may ? '' : `<p class="mut whorec hang" role="status">🔒 ${rest2 ? t('The resting pair records this match.') : rest && player(rest).user ? t('{name} is resting and records this match.', { name: name(rest) }) : t('A player of tonight records this match.')}</p>`}
+    ${rest2 ? `<div class="rests">${[rest, rest2].map(id => `<div class="rest" data-pid="${id}">${av(id, 22)} <span class="lbl">${t('Resting:')} <b>${name(id)}</b></span></div>`).join('')}</div>`
+      : rest ? `<div class="rest" data-pid="${rest}">${av(rest, 22)} <span class="lbl">${t('Resting:')} <b>${name(rest)}</b></span></div>` : ''}
     <div class="noteslot">${lw ? `<div class="toast">✓ ${pair(lw.win === 1 ? lw.t1 : lw.t2)} <button class="link" onclick="lastRec=0;undo()">↶ ${t('Undo')}</button></div>` : `<div class="upnext"><b>${t('Next')}:</b> ${n1 === n2 ? n1 : `<div>${t('If team {n} wins: {m}', { n: 1, m: n1 })}</div><div>${t('If team {n} wins: {m}', { n: 2, m: n2 })}</div>`}</div>`}</div>
     <div class="pbtns"><button class="link closeday" onclick="closeDay()" ${n ? '' : 'disabled'}>🏁 ${t('Close day')}</button></div>
     <details class="fold pmore" ${moreOpen ? 'open' : ''} ontoggle="moreOpen=this.open"><summary>⋯ ${t('More')}</summary>
@@ -268,7 +269,7 @@ function play() {
       <details class="fold lineup" ${lineupOpen ? 'open' : ''} ontoggle="lineupOpen=this.open"><summary>${t('Someone leaving or arriving?')}</summary>
       ${d.order.map((id, i) => i < d.mode
         ? `<div class="row">${av(id, 28)} <b>${name(id)}</b>${d.mode > 2 ? `<button class="link danger" onclick="changeLineup(${id},true)">${t('Leaves')}</button>` : ''}</div>`
-        : d.mode < 5 ? `<div class="row">${av(id, 28)} <span class="mut">${name(id)}</span><button class="link" onclick="changeLineup(${id},false)">${t('Joins')}</button></div>` : '').join('')}
+        : d.mode < 6 ? `<div class="row">${av(id, 28)} <span class="mut">${name(id)}</span><button class="link" onclick="changeLineup(${id},false)">${t('Joins')}</button></div>` : '').join('')}
       <p class="mut">${t('The rotation starts again from the next match.')}</p></details></details>
   </div>`;
 }

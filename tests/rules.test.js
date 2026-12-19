@@ -3,10 +3,22 @@ const fs = require('fs'), assert = require('assert');
 const { winnerStays } = require('../analytics.js');
 const src = fs.readFileSync(require('path').join(__dirname, '../js/data.js'), 'utf8');
 const grab = re => src.match(re)[0];
-eval([grab(/const C5 = \[[\s\S]*?\n\];/), grab(/const C4 = .*;/), grab(/const series = .*;/), grab(/const cycAt = [\s\S]*?;\n/), grab(/const slots = .*;/), grab(/function nextTeams\(d\) \{[\s\S]*?\n\}/)].join('\n').replace(/const (\w+) =/g, 'global.$1 ='));
-const P = [1, 2, 3, 4, 5], key = (a, b) => [a, b].sort().join();
-const play = (mode, wins, quickFrom = null) => { const d = { order: P.slice(0, mode), mode, matches: [], rotFrom: 0, quickFrom }; for (const w of wins) d.matches.push({ ...nextTeams(d), win: w }); return d.matches; };
+eval([grab(/const C5 = \[[\s\S]*?\n\];/), grab(/const C6 = .*;/), grab(/const C4 = .*;/), grab(/const series = .*;/), grab(/const cycAt = [\s\S]*?;\n/), grab(/const slots = .*;/), grab(/function nextTeams\(d\) \{[\s\S]*?\n\}/)].join('\n').replace(/const (\w+) =/g, 'global.$1 ='));
+const P = [1, 2, 3, 4, 5], P6 = [1, 2, 3, 4, 5, 6], key = (a, b) => [a, b].sort().join();
+const play = (mode, wins, quickFrom = null) => { const d = { order: P6.slice(0, mode), mode, matches: [], rotFrom: 0, quickFrom }; for (const w of wins) d.matches.push({ ...nextTeams(d), win: w }); return d.matches; };
 const rnd = n => Array.from({ length: n }, () => 1 + (Math.random() < .5));
+// 6 players: rounds of 3 matches with fixed pairs (each pair rests once per round); round 1 is 1+6, 2+5, 3+4;
+// over 5 rounds everyone partners everyone, plays 10 and rests 5
+{ const ms = play(6, rnd(15)), games = id => ms.filter(m => [...m.t1, ...m.t2].includes(id)).length, partners = new Map();
+  assert.deepEqual([...new Set(ms.slice(0, 3).flatMap(m => [key(...m.t1), key(...m.t2)]))].sort(), ['1,6', '2,5', '3,4'], 'round 1: strongest with weakest');
+  for (let r = 0; r < 5; r++) { const c = ms.slice(r * 3, r * 3 + 3);
+    assert.deepEqual(c.flatMap(m => [m.rest, m.rest2]).sort(), P6, 'everyone rests once per round');
+    assert.equal(new Set(c.flatMap(m => [key(...m.t1), key(...m.t2)])).size, 3, 'three fixed pairs per round');
+    for (const m of c) { assert.equal(new Set([...m.t1, ...m.t2, m.rest, m.rest2]).size, 6, 'all six in every match'); assert.equal(key(m.rest, m.rest2), [...new Set(c.flatMap(x => [key(...x.t1), key(...x.t2)]))].find(p => p !== key(...m.t1) && p !== key(...m.t2)), 'the third pair rests'); } }
+  for (const m of ms) for (const t of [m.t1, m.t2]) partners.set(key(...t), (partners.get(key(...t)) || 0) + 1);
+  assert.equal(partners.size, 15, 'everyone partners everyone'); assert([...partners.values()].every(v => v === 2));
+  for (const id of P6) assert.equal(games(id), 10);
+  assert.deepEqual(play(6, rnd(16))[15].t1, ms[0].t1, 'then it starts again'); }
 // 5 players: per 5 matches everyone rests once and partners each other player once
 for (let k = 0; k < 200; k++) { const ms = play(5, rnd(10));
   for (let r = 0; r < 2; r++) { const c = ms.slice(r * 5, r * 5 + 5), rests = c.map(m => m.rest).sort(), pairs = c.flatMap(m => [key(...m.t1), key(...m.t2)]);
