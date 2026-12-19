@@ -141,6 +141,7 @@ function rpc(u, r) {
       T.push(row); emit(); return { data: r.single ? row : [row] };
     }
     case 'update': {
+      if (r.table === 'days' && r.payload.mode === 6 && st.noSix) return err('new row for relation "days" violates check constraint "days_mode_check"');   // a database before the six-player update
       for (const row of T.filter(match)) {
         if (r.table === 'days' && ((row.closed && r.payload.closed === false) || (row.started && r.payload.started === false) || (row.photo_path && r.payload.photo_path === null && st.day_photos.some(p => p.path === row.photo_path))) && !isAdmin(u) && !(hosts(u, row.date) && r.payload.photo_path === undefined)) return err('Admins only');
         if (r.table === 'days' && !row.started && r.payload.started === true && !boss(u, row.date) && !canStart()) return err('A day can only be started during the play window. Ask an admin.');

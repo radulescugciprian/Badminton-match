@@ -31,7 +31,7 @@ let playDates = [], rsvpOpen = null, calMonth = null; // calendar marks; hand-ma
 const DB_VERSION = 20261220; // bump together with db_version() in the newest migration
 // links shared in the WhatsApp group open the app on the answer buttons for that day (?answer=YYYY-MM-DD)
 const deepLink = new URLSearchParams(location.search).get('answer');
-let unlocks = [], dayPhotos = [], dayHosts = [];   // dayPhotos: every photo of every match night ({ id, day_id, path, created_by })   // late answers: a member asked the admins to open the sign-up for them (opened: an admin did)
+let unlocks = [], dayPhotos = [], dayHosts = [], sixOff = false;   // dayPhotos: every photo of every match night ({ id, day_id, path, created_by })   // late answers: a member asked the admins to open the sign-up for them (opened: an admin did)
 let flipOn = false, loyaltyOpen = false, statsSeg = 'partners', boardKind = 'doubles', boardOpen = null, memFilter = 'all', memSort = 'name', memOpen = null, adminPage = '', admPanel = '', prevView = 'play', profPanel = '', usage = [], lastTracked = '', slideIdx = 0, deepDone = false, logAll = false, receipts = [], photosTab = 'photos', dbBehind = false, benchOpen = false, lineupOpen = false, moreOpen = false, dayMore = false, matchesOpen = {}, lastRec = 0, bgLoaded = false, rsvps = [], reactions = [], statsId = null, lbDay = null; // sign-ups, photo reactions, team names for the next match
 function memberView() { try { return localStorage.getItem('adminView') !== '1'; } catch { return true; } }
 let view = 'play', tab = 'all', selId = null, authMode = 'in', unclaimed = [], helpShown = false, lastWin = -Infinity, manualLogout = false, lostSession = false, asMember = memberView();   // asMember: an admin seeing the app as a normal member (the default; remembered on this phone)
@@ -134,7 +134,11 @@ async function refresh() {
   if (!day.started && rsvps.some(r => r.day_date === date)) {
     const rank = id => answer(id) === 'in' ? 0 : answer(id) === 'out' ? 2 : 1, order = [...day.order].sort((a, b) => rank(a) - rank(b));
     const ins = order.filter(id => rank(id) === 0).length, mode = ins >= 3 ? Math.min(6, ins) : day.mode; // 3 to 6 in = 3 to 6 play
-    if (order.join() !== day.order.join() || mode !== day.mode) { await patchDay(day.id, { player_order: order, mode })(); return refresh(); }
+    const want = sixOff ? Math.min(5, mode) : mode;
+    if (order.join() !== day.order.join() || want !== day.mode) {
+      try { await patchDay(day.id, { player_order: order, mode: want })(); }
+      catch (e) { if (want !== 6) throw e; sixOff = true; }   // a database without the six-player update refuses mode 6: play as 5 until it is applied
+      return refresh(); }
   }
   loaded = true; render();
   if (pushOn === null) pushReady();
