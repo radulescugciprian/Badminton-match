@@ -97,10 +97,10 @@ function laterList(d) {
 }
 // the next 3 play days side by side: swipe left and right; the dots show where you are
 function rsvpSlides() {
-  const cards = slideDates().map((d, k) => rsvpCard(d, k === 0));
+  const cards = slideDates().map((d, k) => rsvpCard(d, k === 0)), mine = db.players.find(p => p.user === session.user.id);
   if (cards.length < 2) return cards.join('');
   return `<div class="slides" onpointerdown="const k=[...this.children].indexOf(event.target.closest('.slide'));if(k>=0)slideIdx=k" onscroll="onSlides(this)">${cards.map(c => `<div class="slide">${c}</div>`).join('')}</div>
-    <div class="dots">${cards.map((_, k) => `<i class="${k === slideIdx ? 'on' : ''}"></i>`).join('')}</div>`;
+    <div class="daychips" role="group" aria-label="${t('Play days')}">${slideDates().map((d, k) => `<button aria-pressed="${k === slideIdx}" onclick="slideTo(${k})">${esc(niceDate(d, { weekday: 'short', day: 'numeric' }))}${mine && !answerOf(mine.id, d) && rsvpPhase(d) === 'open' ? `<i class="todo" title="${t('not answered yet')}"></i><span class="sr">${t('not answered yet')}</span>` : ''}</button>`).join('')}</div>`;
 }
 
 // month calendar: weekly play days are highlighted; admins tap a date to add an extra day or cancel a normal one
@@ -168,7 +168,7 @@ function setup(d) {
   // the sign-ups fill the list and decide 4 or 5 players; the date is today's. Only when nobody has answered can an admin pick 4 or 5 by hand.
   const last = [...db.days].reverse().find(x => x.closed && x.matches.length), lastTop = last && last.date >= addDays(tzParts().date, -7) ? playerOfNight(analyse(db.days, db.players), last.id) : null;
   const lastCard = lastTop ? `<button class="card lastnight" onclick="tab='day';selId=${last.id};go('board')"><span class="mut">${t('Last match day')} · ${esc(niceDate(last.date))}</span><span>⭐ <b>${name(lastTop.id)}</b> · ${tp('{n} matches', last.matches.length)}</span><span class="go">›</span></button>` : '';
-  return `<h1 class="vh">${t('Play')}</h1>${lastCard}${calledOffCards()}${inviteCards()}<div class="dayzone ${dayTint(sel)}">${rsvpSlides()}${sel !== date ? laterList(sel) : `${rsvps.some(x => x.day_date === date) && ins < 3 ? `<p class="mut">${t('Only {n} confirmed so far, you need at least 3.', { n: ins })}</p>` : ''}
+  return `<h1 class="vh">${t('Play')}</h1>${lastCard}${calledOffCards()}${inviteCards()}<div class="dayzone ${dayTint(sel)}"><h2 class="sec zh">${t('Sign-up')}</h2>${rsvpSlides()}${sel !== date ? laterList(sel) : `<h2 class="sec zh">${date === tzParts().date ? t('Tonight') : t('Line-up')} · ${esc(niceDate(date))}</h2>${rsvps.some(x => x.day_date === date) && ins < 3 ? `<p class="mut">${t('Only {n} confirmed so far, you need at least 3.', { n: ins })}</p>` : ''}
       ${auto || !arrange ? '' : `<div class="seg pcount" style="margin:0 0 12px"><button class="${m === 3 ? 'on' : ''}" onclick="setMode(3)" ${o.length < 3 ? 'disabled' : ''}>${t('3 players')}</button><button class="${m === 4 ? 'on' : ''}" onclick="setMode(4)">${t('4 players')}</button>
         <button class="${m === 5 ? 'on' : ''}" onclick="setMode(5)" ${o.length < 5 ? 'disabled' : ''}>${t('5 players')}</button>${o.length >= 6 ? `<button class="${m === 6 ? 'on' : ''}" onclick="setMode(6)">${t('6 players')}</button>` : ''}</div>`}
       <ol>${o.slice(0, m).map((id, i) => rowOf(id, i)).join('')}</ol>
@@ -176,7 +176,6 @@ function setup(d) {
         <div class="vs"><b style="--c:var(--t1)">${pair(first.t1)}</b><span>${t('vs')}</span><b style="--c:var(--t2)">${pair(first.t2)}</b></div>
         ${first.rest ? `<div class="rs">${t('Resting:')} <b>${pair([first.rest, first.rest2].filter(Boolean))}</b></div>` : ''}${m === 6 ? `<p class="mut" style="margin:6px 0 0">${t('Six players: when you start, the pairs are balanced by rating.')}</p>` : ''}<button class="link wa" onclick="shareLineup()">💬 ${t('Share the line-up on WhatsApp')}</button></div>` : ''}
       <button class="add" onclick="addPlayer()">${t('+ Add guest player (no account)')}</button>
-      ${challengeCard()}
       ${idle.length ? `<details class="fold"><summary>${t('Guests who have not played lately')} (${idle.length})</summary><div class="chips">${idle.map(p => `<button class="chip" onclick="bringBack(${p.id})">${av(p.id, 22)} ${esc(p.name)} +</button>`).join('')}</div></details>` : ''}
       ${o.length > m ? `<details class="fold" ${benchOpen ? 'open' : ''} ontoggle="benchOpen=this.open"><summary>${t('Sitting out')} (${o.length - m})</summary><ol>${o.slice(m).map((id, k) => rowOf(id, m + k)).join('')}</ol></details>` : ''}
 `}</div>
@@ -224,6 +223,15 @@ function matchList(d, where) {
     <span style="flex:1">${side(m, 1)} <span class="mut">${t('vs')}</span> ${side(m, 2)}</span>${pts(m)}<span class="mut">${m.created_at ? new Date(m.created_at).toLocaleTimeString(LOCALE[lang], { hour: '2-digit', minute: '2-digit' }) : ''}</span>${m.fix_win != null ? `<span class="mstate">⏳ ${t('change waiting')}</span>` : m.confirmed === false ? `<span class="mstate">⏳ ${t('to confirm')}</span>` : (d.closed || d.date < tzParts().date) && isAdmin() && m.id ? `<button class="link mfix" onclick="proposeFix(${d.id}, ${m.n})" aria-label="${t('Change the winner of match {n}', { n: m.n })}">✎</button>` : ''}</div>`).join('')}</div></details>`;
 }
 
+// Play with the results waiting for me: during a match they go under it (the live match stays on top); otherwise on top,
+// and two or more fold into one bar
+let todoOpen = false;
+function playPage() {
+  const cards = resultCards(), n = (cards.match(/data-rc=/g) || []).length, d = cur();
+  if (!cards) return play();
+  if (d.started && !d.closed) return play() + `<h2 class="sec">${t('Waiting for you')}</h2>` + cards;
+  return (n < 2 ? cards : `<details class="fold todos" ${todoOpen ? 'open' : ''} ontoggle="todoOpen=this.open"><summary>${t('{n} results to confirm', { n })}</summary>${cards}</details>`) + play();
+}
 function play() {
   const d = cur(), n = d.matches.length, admin = runs(d.date);
   if (!d.started) return setup(d);
@@ -1008,7 +1016,7 @@ function render() {
   const strip = behind;
   const nearEnd = view === 'chat' && innerHeight + scrollY >= document.body.scrollHeight - 120;   // reading older messages: do not jump
   const before = view === 'play' ? playRects() : null, rbefore = view === 'play' ? rsvpSnap() : null;
-  app.innerHTML = top + strip + (view === 'play' ? resultCards() + play() : view === 'board' ? board() : view === 'members' ? membersView() : view === 'admin' && isAdmin() ? adminView() : view === 'profile' ? profileView() : view === 'stats' ? statsView() : view === 'calendar' ? calendarView() : view === 'chat' && chatOn ? chatView() : view === 'tips' ? tipsView() : view === 'records' ? recordsView() : view === 'backfill' && bf ? backfillView() : `<h1>${t('Photos')}</h1><div class="seg" style="margin-bottom:12px"><button class="${photosTab === 'photos' ? 'on' : ''}" onclick="photosTab='photos';render()">📷 ${t('Photos')}</button><button class="${photosTab === 'receipts' ? 'on' : ''}" onclick="photosTab='receipts';render()">🧾 ${t('Receipts')}</button></div><div id="gal"></div>`);
+  app.innerHTML = top + strip + (view === 'play' ? playPage() : view === 'board' ? board() : view === 'members' ? membersView() : view === 'admin' && isAdmin() ? adminView() : view === 'profile' ? profileView() : view === 'stats' ? statsView() : view === 'calendar' ? calendarView() : view === 'chat' && chatOn ? chatView() : view === 'tips' ? tipsView() : view === 'records' ? recordsView() : view === 'backfill' && bf ? backfillView() : `<h1>${t('Photos')}</h1><div class="seg" style="margin-bottom:12px"><button class="${photosTab === 'photos' ? 'on' : ''}" onclick="photosTab='photos';render()">📷 ${t('Photos')}</button><button class="${photosTab === 'receipts' ? 'on' : ''}" onclick="photosTab='receipts';render()">🧾 ${t('Receipts')}</button></div><div id="gal"></div>`);
   drawReactions();
   if (before) playMotion(before);
   if (view === 'play' && !lottieWarm && (d => d && d.started && !d.closed)(cur())) warmLottie();

@@ -7,8 +7,9 @@ run('hide rating, showing-up badges, monthly recap', async h => {
     [[[1, 2], [3, 4], 5, 1], [[2, 3], [4, 5], 1, 1], [[3, 5], [1, 4], 2, 2]].forEach(([t1, t2, rest, win], n) => st.matches.push({ id: 900 + i * 10 + n, day_id: 90 + i, n: n + 1, t1, t2, rest, win, created_at: date + 'T17:00:00Z' }));
   });
   const A = await mk({ now: Date.parse('2026-11-19T10:00:00Z') }); await signup(A, 'Anna', 'a@x.com', '1');   // a fixed day: the season and the recap month depend on it
-  await A.waitForSelector('.chal >> text=Challenge of the week'); assert((await A.textContent('.chal')).includes('Play this week to take part'), 'the weekly challenge, nothing played yet this week');
+  assert.equal(await A.locator('.chal').count(), 0, 'the weekly challenge is on Stats, not on Play');
   await A.click('nav >> text=Stats'); await A.waitForSelector('.badge:has-text("5 nights in a row")');
+  await A.waitForSelector('.chal >> text=Challenge of the week'); assert((await A.textContent('.chal')).includes('Play this week to take part'), 'the weekly challenge, nothing played yet this week');
   // the player card: bronze for 5 nights, its stats, and a picture to share
   await A.waitForSelector('.cslide.on img.pcimg[src^="blob:"]');   // everyone's card in a deck, the shown player's in the middle
   assert(/win rate 100%, best run 10, matches 10/.test(await A.getAttribute('.cslide.on img.pcimg', 'alt')), 'the card picture, described for screen readers');

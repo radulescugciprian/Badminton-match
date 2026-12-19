@@ -215,6 +215,10 @@
   .slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;margin:0 -2px;padding:0 2px} .slides::-webkit-scrollbar{display:none}
   .slide{flex:0 0 100%;scroll-snap-align:center} .slide .rsvp{margin:0}
   .dots{display:flex;justify-content:center;gap:6px;margin:8px 0 12px} .dots i{width:7px;height:7px;border-radius:50%;background:var(--line)} .dots i.on{background:var(--acc)}
+  .daychips{display:flex;gap:6px;margin:8px 0 4px} .daychips button{flex:1;position:relative;padding:8px 6px;border-radius:999px;font-size:var(--fs-sm);white-space:nowrap;background:var(--card);border:1px solid var(--line);color:var(--mut)}
+  .daychips button[aria-pressed=true]{background:var(--line);color:var(--text);font-weight:700} .daychips .todo{position:absolute;top:5px;right:9px;width:8px;height:8px;border-radius:50%;background:var(--danger)}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)} h2.sec.zh{margin:4px 0 8px;font-size:var(--fs-md)} .dayzone .daychips+h2.sec.zh,.dayzone .rsvp+h2.sec.zh{margin-top:16px}
+  .todos{margin-bottom:12px} .todos summary{font-weight:700}
   .startbar .primary{padding:11px;font-size:var(--fs-md)}
   /* compact player list (overrides the larger sizes above) */
   #app ol{gap:5px} .row{min-height:48px;padding:3px 6px 3px 10px;gap:8px;border-radius:12px} .row .slot{font-size:var(--fs-md);width:16px}

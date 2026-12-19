@@ -715,9 +715,10 @@ function onDeck(el) {
 }
 // swiping the day cards: move the dots at once, redraw the list for the new day when the swipe settles
 let slideT, shownSlide = 0;
+const slideTo = k => { const el = document.querySelector('.slides'); if (el) el.scrollTo({ left: k * el.clientWidth, behavior: calmMotion() ? 'auto' : 'smooth' }); };
 function onSlides(el) {
   slideIdx = Math.round(el.scrollLeft / el.clientWidth);
-  document.querySelectorAll('.dots i').forEach((x, k) => x.classList.toggle('on', k === slideIdx));
+  document.querySelectorAll('.daychips button').forEach((x, k) => x.setAttribute('aria-pressed', k === slideIdx));
   clearTimeout(slideT); slideT = setTimeout(() => { if (slideIdx !== shownSlide) render(); }, 160);
 }
 // calling off an extra game keeps the booking (it stays in the calendar, marked cancelled); whoever added it may do so
