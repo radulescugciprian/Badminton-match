@@ -42,11 +42,11 @@ function profileView() {
       ${row('lang', '🌐', t('Language'), LANGS[lang])}${panel('lang', `<label class="field" style="margin:0">${langPicker()}</label>`)}
       ${row('theme', '🌗', t('Theme'), { auto: t('Auto'), light: t('Light'), dark: t('Dark') }[themePref()])}${panel('theme', `<div class="seg" style="margin:0">${[['auto', t('Auto')], ['light', t('Light')], ['dark', t('Dark')]].map(([k, l]) => `<button class="${themePref() === k ? 'on' : ''}" onclick="setTheme('${k}')">${l}</button>`).join('')}</div>`)}</div>
     <h2 class="sgroup">${t('Privacy and fun')}</h2><div class="card slist">
-      ${row('share', '🔓', t('Share my stats'), me.share_stats !== false ? t('On') : t('Off'))}${panel('share', `<label class="check"><input type="checkbox" ${me.share_stats !== false ? 'checked' : ''} onchange="setShare(this.checked)">
+      ${row('share', '🔓', t('Share my stats'), me.share_stats !== false ? t('On') : t('Off'))}${panel('share', `<label class="check"><input type="checkbox" role="switch" ${me.share_stats !== false ? 'checked' : ''} onchange="setShare(this.checked)">
         <span>${t('Share my rating and stats with the others')}<br><small class="mut">${t('The leaderboards always show results.')}</small></span></label>`)}
-      ${row('hiderating', '🙈', t('Hide my rating'), me.hide_rating ? t('On') : t('Off'))}${panel('hiderating', `<label class="check"><input type="checkbox" ${me.hide_rating ? 'checked' : ''} onchange="setHideRating(this.checked)">
+      ${row('hiderating', '🙈', t('Hide my rating'), me.hide_rating ? t('On') : t('Off'))}${panel('hiderating', `<label class="check"><input type="checkbox" role="switch" ${me.hide_rating ? 'checked' : ''} onchange="setHideRating(this.checked)">
         <span>${t('Hide my rating number and rank, also from me')}<br><small class="mut">${t('Badges, results and the fun stats stay. Turn it off any time.')}</small></span></label>`)}
-      ${row('fx', '🎉', t('Confetti and sound'), fxOn() ? t('On') : t('Off'))}${panel('fx', `<label class="check"><input type="checkbox" ${fxOn() ? 'checked' : ''} onchange="setFx(this.checked);render()">
+      ${row('fx', '🎉', t('Confetti and sound'), fxOn() ? t('On') : t('Off'))}${panel('fx', `<label class="check"><input type="checkbox" role="switch" ${fxOn() ? 'checked' : ''} onchange="setFx(this.checked);render()">
         <span>${t('Confetti and sound when a match is recorded')}</span></label>`)}</div>
     <h2 class="sgroup">${t('Account')}</h2><div class="card slist">
       <div class="srow static"><span>✉ ${t('Email')}</span><span class="mut">${esc(session.user.email || '')}</span></div>
@@ -587,7 +587,7 @@ function adminView() {
         <p class="msg" role="alert"></p><button class="primary" type="submit">${t('Save schedule')}</button></form>`) : ''}
       <button class="srow" onclick="go('calendar')"><span>📅 ${t('Calendar')}</span><span class="mut">${t('extra days, cancelled days, old days')} ›</span></button></div>
     <h2 class="sgroup">${t('Look')}</h2><div class="card slist">
-      ${row('bg', '🖼', t('Play background'), !photosOn() ? t('Off') : dim() ? `${t('Photo dimming')} ${dim()}%` : '')}${panel('bg', `<label class="check" style="margin:0 0 12px"><input type="checkbox" ${photosOn() ? 'checked' : ''} onchange="saveBgPhotos(this.checked)"> ${t('Photo backgrounds')}</label>
+      ${row('bg', '🖼', t('Play background'), !photosOn() ? t('Off') : dim() ? `${t('Photo dimming')} ${dim()}%` : '')}${panel('bg', `<label class="check" style="margin:0 0 12px"><input type="checkbox" role="switch" ${photosOn() ? 'checked' : ''} onchange="saveBgPhotos(this.checked)"> ${t('Photo backgrounds')}</label>
         <p class="mut" style="margin:0 0 8px">${t('Off: a clean, plain background. On: photos behind Play, Board, Photos and Stats, for everyone.')}</p>
         <p class="mut" style="margin:0 0 8px">${t('Shown behind the Play tab for everyone.')}</p>
         <button onclick="pickBg()">🖼 ${t('Change background')}</button> <button class="link" onclick="resetBg()">${t('Use default background')}</button>
@@ -974,7 +974,9 @@ const coin = (k, c, cls = '') => `<span class="coin ${cls}" style="--c:${COINC[c
 const medal = i => coin(String(i + 1), ['gold', 'silver', 'bronze'][i]);
 const svgIcon = (k, cls = '') => `<svg class="lic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINE[k]}</svg>`;
 const ICON = svgIcon, topIcon = svgIcon;   // one icon family: line icons that follow the light or dark theme
-const NAV = { play: () => ICON('play') + '<span>' + t('Play') + (session && loaded && (invites().length || resultCards() || (unlocks.some(u => !u.opened && runs(u.day_date) && u.day_date >= tzParts().date))) ? ' •' : '') + '</span>', board: () => ICON('board') + '<span>' + t('Board') + '</span>',
+// what waits for me on Play: invitations to extra games, results to confirm, late-answer requests I can open
+const todoCount = () => invites().length + (resultCards().match(/data-rc=/g) || []).length + unlocks.filter(u => !u.opened && runs(u.day_date) && u.day_date >= tzParts().date).length;
+const NAV = { play: () => ICON('play') + '<span>' + t('Play') + '</span>' + (n => n ? `<i class="cbadge">${n}</i>` : '')(session && loaded ? todoCount() : 0), board: () => ICON('board') + '<span>' + t('Board') + '</span>',
   group: () => svgIcon(chatOn ? 'chat' : 'members') + '<span>' + t('Group') + '</span>' + (session && loaded && chatOn && chatUnread() ? `<i class="cbadge">${chatUnread()}</i>` : ''), photos: () => ICON('photos') + '<span>' + t('Photos') + '</span>', stats: () => ICON('stats') + '<span>' + t('Stats') + '</span>' };
 
 // an empty screen: an icon, what is missing, how it fills up, and the next step

@@ -88,7 +88,7 @@ run('compact sign-up card and play calendar', async h => {
   await B.click('.cal button[aria-label*="31 October"]'); await B.selectOption('#xform [name=th]', '20'); await B.selectOption('#xform [name=tm]', '0'); await B.click('#xform button[type=submit]');
   await until(() => st.play_dates.some(x => x.day === '2026-10-31' && x.play_time === '20:00' && x.time_was === '19:15'), 'new time, old one kept');
   assert(st.rsvps.some(r => r.day_date === '2026-10-31' && r.status === 'in'), 'the answers stay');
-  assert(decodeURIComponent(await B.evaluate(() => window.__wa || '')).includes('now starts at 20:00 (instead of 19:15)'), 'WhatsApp message about the new time');
+  await B.waitForFunction(() => decodeURIComponent(window.__wa || '').includes('now starts at 20:00 (instead of 19:15)'));   // after "Tell the WhatsApp group?" in the sheet
   await A.evaluate(() => { slideIdx = 0; go('play'); }); await A.waitForFunction(() => playDates.some(x => x.time_was));
   assert.equal(await A.evaluate(() => movedNote('2026-10-31').includes('was 19:15')), true, 'the cards say the time changed');
   // the member who added it can change its date and time, or remove it

@@ -134,6 +134,16 @@
   .field select,.field input{margin-top:6px;margin-bottom:0}
   .card.check{display:flex;gap:12px;align-items:center;margin-bottom:16px}
   .check input{width:22px;height:22px;flex:none}
+  /* settings that apply at once are switches */
+  .check input[role=switch]{appearance:none;-webkit-appearance:none;width:46px;height:28px;border-radius:999px;background:var(--line);border:1px solid var(--line);position:relative;cursor:pointer;transition:background .15s;margin:0}
+  .check input[role=switch]::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(var(--shade),.4);transition:transform .15s}
+  .check input[role=switch]:checked{background:var(--acc);border-color:var(--acc)} .check input[role=switch]:checked::after{transform:translateX(18px)}
+  /* bottom sheet: confirmations and short text entry */
+  #sheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+  #sheet .sbox{width:100%;max-width:520px;box-sizing:border-box;margin:0;padding:20px 16px calc(16px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0;background:var(--bg);border:1px solid var(--line);border-bottom:0;box-shadow:0 -10px 30px rgba(var(--shade),.4)}
+  #sheet p{margin:0 0 14px;font-size:var(--fs-md);line-height:1.4} #sheet input{width:100%;box-sizing:border-box;margin:0 0 14px}
+  #sheet .sbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px} #sheet .sbtns button{padding:13px;font-size:var(--fs-md)}
+  #sheet .dangerbtn{background:var(--danger);color:#1a0505;font-weight:700;border:0}
   select.lang{width:auto;padding:6px 10px}
   #xform{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.75);display:grid;place-items:center;padding:16px} #xform .card{width:100%;max-width:420px;background:var(--bg)} #xform .link{display:block;margin:8px auto 0}
   #help{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.85);overflow:auto;padding:16px}
@@ -319,7 +329,7 @@
   :focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:8px} :focus:not(:focus-visible){outline:none}
   /* reduced motion: nothing travels or loops; colour and opacity changes stay, so feedback is still visible */
   @media (prefers-reduced-motion: reduce){*,*::before,*::after{scroll-behavior:auto!important} .skel i{animation:none} .flash{animation:none;box-shadow:0 0 0 3px var(--acc)}
-    #tour .spot,#tour .tip{transition:none} #toast{transition:opacity .2s;transform:translate(-50%,0)} button:not(:disabled):active,summary:active{transform:none}}
+    #tour .spot,#tour .tip{transition:none} .check input[role=switch],.check input[role=switch]::after{transition:none} #toast{transition:opacity .2s;transform:translate(-50%,0)} button:not(:disabled):active,summary:active{transform:none}}
   /* ---- group B: a sports look. Bebas Neue for headings and big numbers, gold only for achievements, calmer photo behind Board and Stats */
   @font-face{font-family:'Bebas Neue';src:url(fonts/bebas-neue-latin.woff2) format('woff2');font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212}
   @font-face{font-family:'Bebas Neue';src:url(fonts/bebas-neue-latin-ext.woff2) format('woff2');font-display:swap;unicode-range:U+0100-02AF,U+1E00-1E9F,U+1EF2-1EFF,U+2C60-2C7F,U+A720-A7FF}

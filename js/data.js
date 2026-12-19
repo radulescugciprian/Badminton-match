@@ -160,6 +160,31 @@ function act(fn, optimistic) {
 let timer, channel;
 const later = () => { clearTimeout(timer); timer = setTimeout(() => session && pending === 0 && refresh().catch(() => {}), 200); };
 
+// ---- bottom sheet: the app's own "are you sure?" and "type a name" (instead of the browser's confirm / prompt boxes)
+// ask(text) -> true / false; ask.danger(text): a red button for things that delete; askText(label, value) -> the text, or null when cancelled
+function sheet(text, { danger = false, input = null } = {}) {
+  return new Promise(done => {
+    document.querySelectorAll('#sheet').forEach(e => e.remove());
+    const el = document.createElement('div'), back = document.activeElement; el.id = 'sheet';
+    el.innerHTML = `<form class="sbox" role="dialog" aria-modal="true" aria-labelledby="sheett"><p id="sheett">${esc(text)}</p>
+      ${input === null ? '' : `<input type="text" name="v" maxlength="200" autocomplete="off" aria-labelledby="sheett">`}
+      <div class="sbtns"><button type="button" data-no>${t('Cancel')}</button><button type="submit" data-ok class="${danger ? 'dangerbtn' : 'primary'}">${input === null ? t('Yes') : t('OK')}</button></div></form>`;
+    document.body.append(el);
+    const box = el.querySelector('.sbox'), inp = el.querySelector('input'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (inp) inp.value = input;
+    if (el.animate) { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 }); if (!calm) box.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' }); }
+    (inp || el.querySelector('[data-ok]')).focus(); if (inp) inp.select();
+    const close = v => { el.remove(); if (back && back.focus && back.isConnected) back.focus(); done(v); };
+    box.onsubmit = e => { e.preventDefault(); close(inp ? inp.value : true); };
+    el.querySelector('[data-no]').onclick = () => close(inp ? null : false);
+    el.onclick = e => { if (e.target === el) close(inp ? null : false); };                    // a tap outside cancels
+    el.onkeydown = e => { if (e.key === 'Escape') close(inp ? null : false);
+      if (e.key === 'Tab') { const fs = [...el.querySelectorAll('input, button')], i = fs.indexOf(document.activeElement); e.preventDefault(); fs[(i + (e.shiftKey ? fs.length - 1 : 1)) % fs.length].focus(); } };   // focus stays inside
+  });
+}
+const ask = text => sheet(text); ask.danger = text => sheet(text, { danger: true });
+const askText = (label, value = '') => sheet(label, { input: value });
+
 // ---- auth
 const showMsg = text => { document.querySelector('.msg').textContent = text; }; // keep what was typed
 const authForm = e => {
@@ -352,12 +377,12 @@ const setMode = n => { const day = cur(); return n <= day.order.length && act(pa
 // the day gets today's date when it starts (it may have been created days earlier)
 const start = () => { const day = cur(), date = today();
   return act(patchDay(day.id, { started: true, date }), () => Object.assign(day, { started: true, date })); };
-const rename = id => {
-  const n = (prompt(t('Player name'), player(id).name) || '').trim().slice(0, 20);
+const rename = async id => {
+  const n = (await askText(t('Player name'), player(id).name) || '').trim().slice(0, 20);
   if (n) act(async () => ok(await sb.from('players').update({ name: n }).eq('id', id)));
 };
-const addPlayer = () => {
-  const n = (prompt(t('New player name')) || '').trim().slice(0, 20);
+const addPlayer = async () => {
+  const n = (await askText(t('New player name')) || '').trim().slice(0, 20);
   if (!n) return;
   act(async () => {
     const p = ok(await sb.from('players').insert({ name: n }).select().single());
@@ -365,8 +390,8 @@ const addPlayer = () => {
   });
 };
 // admins: add one or more players without an account at once ("Ana, Mihai, Paul"); they join the next match day unless it has started
-const addPlayers = () => {
-  const names = [...new Set((prompt(t('Names of the new players without an account, separated by commas')) || '').split(',').map(x => x.trim().slice(0, 20)).filter(Boolean))];
+const addPlayers = async () => {
+  const names = [...new Set((await askText(t('Names of the new players without an account, separated by commas')) || '').split(',').map(x => x.trim().slice(0, 20)).filter(Boolean))];
   if (!names.length) return;
   act(async () => {
     const ids = [];
@@ -375,10 +400,10 @@ const addPlayers = () => {
   });
 };
 // Removed players are only hidden (active = false) so past matches and leaderboards keep working. Admins only.
-const removePlayer = id => {
+const removePlayer = async id => {
   const d = cur();
   if (d.order.length <= 4) return alert(t('You need at least 4 players.'));
-  if (!confirm(t('Remove {name}? Past results stay in the leaderboards.', { name: player(id).name }))) return;
+  if (!await ask.danger(t('Remove {name}? Past results stay in the leaderboards.', { name: player(id).name }))) return;
   act(async () => {
     ok(await sb.from('players').update({ active: false }).eq('id', id));
     const order = d.order.filter(x => x !== id);
@@ -500,17 +525,17 @@ const saveDim = v => act(async () => ok(await sb.from('schedule').update({ bg_di
 const addReceipt = () => { rcpt.value = ''; rcpt.click(); };
 rcpt.onchange = async () => {
   const f = rcpt.files[0] && await cropPhoto(rcpt.files[0], { shapes: ['free', '3:4', '1:1'] }); if (!f) return;
-  const note = prompt(t('What was it for? (e.g. extra court on 12 Nov, shuttles)'));
+  const note = await askText(t('What was it for? (e.g. extra court on 12 Nov, shuttles)'));
   if (note === null) return;
-  const amt = (prompt(t('Amount (optional)')) || '').replace(',', '.').trim(), amount = amt && isFinite(amt) ? Math.abs(+amt) : null;
+  const amt = (await askText(t('Amount (optional)')) || '').replace(',', '.').trim(), amount = amt && isFinite(amt) ? Math.abs(+amt) : null;
   const blob = await shrink(f, 1600, .8), path = `receipts/${Date.now()}-${session.user.id.slice(0, 8)}.jpg`;
   act(async () => {
     ok(await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' }));
     ok(await sb.from('receipts').insert({ note: note.trim().slice(0, 80), amount, photo_path: path, created_by: session.user.id }));
   });
 };
-const removeReceipt = id => { const r = receipts.find(x => x.id === id);
-  if (r && confirm(t('Delete this receipt?'))) act(async () => {
+const removeReceipt = async id => { const r = receipts.find(x => x.id === id);
+  if (r && await ask.danger(t('Delete this receipt?'))) act(async () => {
     ok(await sb.from('receipts').delete().eq('id', id));
     await sb.storage.from('photos').remove([r.photo_path]); // shortcut: only admins may delete files, so a member's receipt photo stays in storage; fine for a few receipts a year
   });
@@ -531,9 +556,9 @@ function nextTeams(d) {
   return { t1: slots(d.order, a), t2: slots(d.order, b), rest: r ? d.order[r - 1] : null };
 }
 // someone leaves early or arrives late: they play from / stop playing at the next match (2 to 5 players)
-const changeLineup = (id, leaving) => {
+const changeLineup = async (id, leaving) => {
   const d = cur(), on = d.order.slice(0, d.mode).filter(x => x !== id), off = d.order.slice(d.mode).filter(x => x !== id);
-  if (leaving && !confirm(t('{name} leaves? The next matches are played without them.', { name: player(id).name }))) return;
+  if (leaving && !await ask(t('{name} leaves? The next matches are played without them.', { name: player(id).name }))) return;
   const games = x => d.matches.filter(m => [...m.t1, ...m.t2].includes(x)).length, most = [...on, ...leaving ? [] : [id]].sort((a, b) => games(b) - games(a));
   // the rest order is the last slot, then slot 1, 2…: whoever has played most so far rests first
   const playing = [...most.slice(1), most[0]], order = [...playing, ...off, ...leaving ? [id] : []], mode = playing.length, rotFrom = d.matches.length;
@@ -554,7 +579,7 @@ const canAnswerFix = (d, m) => { if (m.fix_win == null) return false;
   return losers.some(id => (player(id) || {}).user === session.user.id) || (!losers.some(id => (player(id) || {}).user) && m.fix_by !== session.user.id && standsIn(null, d, [...m.t1, ...m.t2])); };
 const findMatch = (dayId, n) => { const d = db.days.find(x => x.id === dayId); return [d, d && d.matches.find(m => m.n === n)]; };
 const confirmMatch = (dayId, n, right) => { const [, m] = findMatch(dayId, n); if (m) cardDone(dayId, n), act(async () => ok(await sb.rpc('confirm_match', { mid: m.id, ok: right })), () => { m.confirmed = true; if (!right) m.win = 3 - m.win; }); };
-const proposeFix = (dayId, n) => { const [, m] = findMatch(dayId, n); if (m && confirm(t('Change the winner of match {n}? A player of the team that would then lose has to confirm it.', { n })))
+const proposeFix = async (dayId, n) => { const [, m] = findMatch(dayId, n); if (m && await ask(t('Change the winner of match {n}? A player of the team that would then lose has to confirm it.', { n })))
   act(async () => ok(await sb.rpc('propose_fix', { mid: m.id })), () => { m.fix_win = 3 - m.win; m.fix_by = session.user.id; }); };
 const answerFix = (dayId, n, yes) => { const [, m] = findMatch(dayId, n); if (m) cardDone(dayId, n, !yes), act(async () => ok(await sb.rpc('answer_fix', { mid: m.id, ok: yes })), () => { if (yes) { m.win = m.fix_win; m.confirmed = true; } m.fix_win = null; }); };
 const recordWin = team => {
@@ -680,10 +705,10 @@ function onSlides(el) {
 // while fewer than 4 are in, admins at any time. Either can bring it back.
 const insOn = d => rsvps.filter(r => r.day_date === d && r.status === 'in').length;
 const canCallOff = d => { const p = extraOf(d); return !!p && (runs(d) || (p.created_by === session.user.id && (p.called_off || insOn(d) < 4))); };
-const callOff = (day, off) => {
-  if (off && !confirm(t('Cancel the extra game on {date}? The booking stays in the calendar, marked as cancelled.', { date: niceDate(day) }))) return;
+const callOff = async (day, off) => {
+  if (off && !await ask.danger(t('Cancel the extra game on {date}? The booking stays in the calendar, marked as cancelled.', { date: niceDate(day) }))) return;
   act(async () => ok(await sb.from('play_dates').update({ called_off: off }).eq('day', day)), () => { const p = extraOf(day); if (p) p.called_off = off; });
-  if (off && confirm(t('Tell the WhatsApp group?'))) waShare(t('🚫 The extra game on {date} at {time} is cancelled.', { date: niceDate(day), time: hhmm(playMinsOn(day)) }) + ' ' + appLink());
+  if (off && await ask(t('Tell the WhatsApp group?'))) waShare(t('🚫 The extra game on {date} at {time} is cancelled.', { date: niceDate(day), time: hhmm(playMinsOn(day)) }) + ' ' + appLink());
 };
 const shareSignup = (date = nextPlayDate()) => {
   const ins = db.players.filter(p => !p.removed && answerOf(p.id, date) === 'in').map(p => p.name);
@@ -741,7 +766,7 @@ function extraForm(iso, old) {
   el.querySelector('#xcancel').onclick = () => el.remove();
   if (old && el.querySelector('#xoff')) el.querySelector('#xoff').onclick = () => { el.remove(); callOff(iso, !old.called_off); };
   if (old) el.querySelector('#xdel').onclick = () => { el.remove(); act(async () => ok(await sb.from('play_dates').delete().eq('day', iso)), () => { playDates = playDates.filter(x => x.day !== iso); }); };
-  el.querySelector('form').onsubmit = e => {
+  el.querySelector('form').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target), day = f.get('day'), time = formTime(f, 't'), when = new Date(`${f.get('bd')}T${formTime(f, 'b')}`), msg = el.querySelector('.msg');
     if (day !== iso && playDates.some(x => x.day === day)) return msg.textContent = t('That date is already marked in the calendar.');
@@ -759,8 +784,8 @@ function extraForm(iso, old) {
       if (old) ok(await sb.from('play_dates').delete().eq('day', iso));
       ok(await (runs(day) ? sb.from('play_dates').upsert(row) : sb.from('play_dates').insert(row)));
     }, () => { playDates = playDates.filter(x => x.day !== iso && x.day !== day).concat(row); });
-    if (moved) { if (confirm(t('Tell the WhatsApp group about the new time?'))) waShare(t('⏰ The extra game on {date} now starts at {time} (instead of {was}).', { date: niceDate(day), time: time.slice(0, 5), was }) + ' ' + appLink()); }
-    else if (!old || day !== iso) { if (confirm(t('Tell the WhatsApp group?'))) shareExtra(day); }
+    if (moved) { if (await ask(t('Tell the WhatsApp group about the new time?'))) waShare(t('⏰ The extra game on {date} now starts at {time} (instead of {was}).', { date: niceDate(day), time: time.slice(0, 5), was }) + ' ' + appLink()); }
+    else if (!old || day !== iso) { if (await ask(t('Tell the WhatsApp group?'))) shareExtra(day); }
   };
 }
 // extra games someone else added that I have not answered yet (the next play day already has its own sign-up card)
@@ -805,8 +830,8 @@ const setRsvp = (id, status, date = nextPlayDate()) => {
     else ok(await sb.from('rsvps').delete().eq('day_date', date).eq('player_id', id));
   }, () => { rsvps = rsvps.filter(r => !(r.day_date === date && r.player_id === id)); if (status) rsvps.push({ day_date: date, player_id: id, status }); });
 };
-const resetRsvps = (date = nextPlayDate()) => {
-  if (confirm(t('Clear everyone\'s answers for {date}? Everybody will show as "no answer" again.', { date: niceDate(date) }))) act(async () => ok(await sb.from('rsvps').delete().eq('day_date', date))); };
+const resetRsvps = async (date = nextPlayDate()) => {
+  if (await ask.danger(t('Clear everyone\'s answers for {date}? Everybody will show as "no answer" again.', { date: niceDate(date) }))) act(async () => ok(await sb.from('rsvps').delete().eq('day_date', date))); };
 const cycleRsvp = (id, date = nextPlayDate()) => setRsvp(id, { in: 'out', out: null }[answerOf(id, date)] ?? 'in', date); // admins: in -> out -> no answer
 // ---- play-day notifications (Web Push; the server side is supabase/functions/remind). iPhones need the app on the Home Screen first.
 let pushOn = null;   // null: this browser cannot, false: off, true: on
@@ -837,7 +862,7 @@ const sendChat = e => {   // the message box lives outside the redrawn screen (s
   box.value = ''; chatJump = true;
   act(async () => ok(await sb.from('chat').insert({ body })), () => chat.push({ id: Infinity, user_id: session.user.id, body, created_at: new Date().toISOString() }));
 };
-const delChat = id => confirm(t('Delete this message?')) && act(async () => ok(await sb.from('chat').delete().eq('id', id)), () => { chat = chat.filter(m => m.id !== id); chatOpen = null; });
+const delChat = async id => await ask.danger(t('Delete this message?')) && act(async () => ok(await sb.from('chat').delete().eq('id', id)), () => { chat = chat.filter(m => m.id !== id); chatOpen = null; });
 const reactChat = (id, emoji) => {
   const mine = chatRx.find(x => x.msg_id === id && x.user_id === session.user.id && x.emoji === emoji);
   act(async () => ok(mine ? await sb.from('chat_reactions').delete().eq('msg_id', id).eq('user_id', session.user.id).eq('emoji', emoji) : await sb.from('chat_reactions').insert({ msg_id: id, emoji })),
@@ -923,7 +948,7 @@ const addTip = async e => {
   }
   document.getElementById('xform')?.remove(); act(async () => ok(await sb.from('tips').insert(row)), () => { tips = [{ ...row, id: Infinity, created_by: session.user.id, created_at: new Date().toISOString() }, ...tips]; });
 };
-const delTip = id => { const x = tips.find(v => v.id === id); if (!confirm(t('Remove this video tip?'))) return;
+const delTip = async id => { const x = tips.find(v => v.id === id); if (!await ask.danger(t('Remove this video tip?'))) return;
   act(async () => { ok(await sb.from('tips').delete().eq('id', id)); if (x && x.video_path) await dropPhotos([x.video_path]); }, () => { tips = tips.filter(v => v.id !== id); }); };
 // YouTube plays in a layer above the app, so live updates (which redraw the screen) never stop the video
 const playTip = async id => {
@@ -996,11 +1021,11 @@ const undo = () => { const d = cur(), last = d.matches[d.matches.length - 1], n 
   return act(async () => { ok(await sb.from('matches').delete().eq('day_id', d.id).eq('n', last.n)); if (back || quick) await patchDay(d.id, { ...(back && { rot_from: n }), ...(quick && { quick_from: n }) })(); },
     () => { d.matches.pop(); if (back) d.rotFrom = n; if (quick) d.quickFrom = n; }); };
 // short on time (4 players): from the next match on, one match per pairing so every pairing still gets played
-const shortNight = () => { const d = cur(); return confirm(t('Short on time? From the next match on, every pairing plays one match instead of a best of 3.')) && act(patchDay(d.id, { quick_from: d.matches.length }), () => { d.quickFrom = d.matches.length; }); };
-const closeDay = () => { const d = cur(); return confirm(t('Close the day? No more matches can be added.')) && act(patchDay(d.id, { closed: true }), () => { d.closed = true; if (fxOn()) fanfare(); }); };   // the picture is nightShow (views.js), for everyone watching
+const shortNight = async () => { const d = cur(); return await ask(t('Short on time? From the next match on, every pairing plays one match instead of a best of 3.')) && act(patchDay(d.id, { quick_from: d.matches.length }), () => { d.quickFrom = d.matches.length; }); };
+const closeDay = async () => { const d = cur(); return await ask(t('Close the day? No more matches can be added.')) && act(patchDay(d.id, { closed: true }), () => { d.closed = true; if (fxOn()) fanfare(); }); };   // the picture is nightShow (views.js), for everyone watching
 const reopenDay = () => { const d = cur(); return act(patchDay(d.id, { closed: false }), () => { d.closed = false; }); };
 const dropPhotos = async paths => { paths = paths.filter(Boolean); if (paths.length) ok(await sb.storage.from('photos').remove(paths)); };
-const resetDay = () => confirm(t('Reset today? This deletes all matches of this day and goes back to player order.')) && act(async () => {
+const resetDay = async () => await ask.danger(t('Reset today? This deletes all matches of this day and goes back to player order.')) && act(async () => {
   const d = cur();
   ok(await sb.from('matches').delete().eq('day_id', d.id));
   await patchDay(d.id, { started: false, closed: false, photo_path: null, rot_from: 0, quick_from: null })();
@@ -1011,17 +1036,17 @@ const newDayBtn = () => act(async () => {
   if (cur().matches.length) ok(await sb.from('days').insert(dayRow(cur())));
   else await patchDay(cur().id, { started: false, rot_from: 0, quick_from: null })();
 });
-const eraseAll = () => confirm(t('Reset ALL scores? This deletes every day, match and group photo for everyone. Players and accounts are kept. This cannot be undone.')) && act(async () => {
+const eraseAll = async () => await ask.danger(t('Reset ALL scores? This deletes every day, match and group photo for everyone. Players and accounts are kept. This cannot be undone.')) && act(async () => {
   await dropPhotos([...db.days.map(d => d.photo), ...dayPhotos.map(p => p.path)]);
   ok(await sb.from('days').delete().gt('id', 0));
   selId = null;
 });
-const removeAccount = (id, uname) => confirm(t('Remove the account of {name}? They can no longer log in. Their player and results stay and show as "no account".', { name: uname }))
+const removeAccount = async (id, uname) => await ask.danger(t('Remove the account of {name}? They can no longer log in. Their player and results stay and show as "no account".', { name: uname }))
   && act(async () => ok(await sb.rpc('delete_account', { uid: id })));
 // delete one day's leaderboard = delete the day with its matches and group photo (admins only)
-const deleteDay = id => { dayMore = false;
+const deleteDay = async id => { dayMore = false;
   const d = db.days.find(x => x.id === id);
-  if (!d || !confirm(t('Delete the leaderboard of {date}? Its matches and group photo are removed for everyone. This cannot be undone.', { date: d.date }))) return;
+  if (!d || !await ask.danger(t('Delete the leaderboard of {date}? Its matches and group photo are removed for everyone. This cannot be undone.', { date: d.date }))) return;
   act(async () => {
     ok(await sb.from('days').delete().eq('id', id));
     if (d === cur()) ok(await sb.from('days').insert(dayRow(d))); // the app always needs an open day
@@ -1029,9 +1054,9 @@ const deleteDay = id => { dayMore = false;
   });
 };
 // a photo goes (its own player or an admin); if it was the cover, the next photo of the night becomes the cover
-const removePhoto = (dayId, path) => {
+const removePhoto = async (dayId, path) => {
   const d = db.days.find(x => x.id === dayId), p = d && photosOf(d).find(x => x.path === path);
-  if (!p || !canDropPhoto(p) || !confirm(t('Delete this photo for everyone?'))) return;
+  if (!p || !canDropPhoto(p) || !await ask.danger(t('Delete this photo for everyone?'))) return;
   const next = photosOf(d).find(x => x.path !== path), cover = d.photo === path;
   act(async () => {
     await dropPhotos([path]);
@@ -1040,11 +1065,11 @@ const removePhoto = (dayId, path) => {
   }, () => { dayPhotos = dayPhotos.filter(x => x.path !== path); if (cover) d.photo = next ? next.path : null; });
 };
 // admins: two players who are the same person become one (the database moves everything; see merge_players)
-const mergePlayers = e => {
+const mergePlayers = async e => {
   e.preventDefault(); const f = new FormData(e.target), keep = +f.get('keep'), dup = +f.get('dup');
   if (keep === dup) return showMsg(t('Pick two different players.'));
   const v = { keep: player(keep).name, dup: player(dup).name };
-  if (!confirm(t('Merge {dup} into {keep}? All matches, answers and the account of {dup} move to {keep}, and {dup} disappears. This cannot be undone.', v))) return;
+  if (!await ask.danger(t('Merge {dup} into {keep}? All matches, answers and the account of {dup} move to {keep}, and {dup} disappears. This cannot be undone.', v))) return;
   const moveCardPhoto = !!player(dup).user;   // the account's own photo wins, like the small avatar in the database
   act(async () => { ok(await sb.rpc('merge_players', { keep, dup }));
     // the sharp card photo moves along: only once the new account's photo is known to exist is the old one replaced

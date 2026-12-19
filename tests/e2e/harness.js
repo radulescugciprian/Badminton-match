@@ -21,6 +21,9 @@ async function run(name, body) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, serviceWorkers: 'block', acceptDownloads: true }), p = await ctx.newPage();
     p.errs = []; p.alerts = [];
     p.on('pageerror', e => p.errs.push(e.message));
+    await p.exposeFunction('__sheetAnswer', () => p.promptAnswer || 'Eve');
+    await p.addInitScript(() => setInterval(async () => { const s = document.querySelector('#sheet:not([data-seen])'); if (!s || window.__sheetManual) return; s.dataset.seen = 1;
+      const i = s.querySelector('input'); if (i) i.value = await window.__sheetAnswer(); s.querySelector('[data-ok]').click(); }, 30));
     p.on('dialog', d => { if (d.type() === 'alert') p.alerts.push(d.message()); d.accept(d.type() === 'prompt' ? (p.promptAnswer || 'Eve') : undefined); });
     await p.exposeFunction('__rpc', async (u, r) => { h.calls.push(r.op === 'rpc' ? r.name : `${r.op} ${r.table || ''}`.trim()); if (st.delay) await sleep(st.delay); return server.rpc(u, r); });
     await p.exposeFunction('__auth', (op, a) => server.auth(op, a));
