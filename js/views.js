@@ -68,12 +68,12 @@ function rsvpCard(date = nextPlayDate(), first = true) {
   const open = rsvpIsOpen(date);
   return `<div class="card rsvp ${dayTint(date)}" data-day="${date}"><div class="rhead"><div><div class="mut" style="margin:0;font-size:var(--fs-sm)">${first ? t('Next match day') : extraOf(date) ? t('Extra game') : t('Later')}</div><b>${niceDate(date)}${extraOf(date) && extraOf(date).play_time ? ' · ' + hhmm(playMinsOn(date)) : ''}</b>${movedNote(date)}<span class="mut rcount">${t('{n} in', { n })}</span></div>
       <span><button class="link" onclick="shareSignup('${date}')" aria-label="${t('Share on WhatsApp')}" title="${t('Share on WhatsApp')}">💬</button><button class="link" onclick="go('calendar')" aria-label="${t('Calendar')}">📅</button><button class="link" onclick="toggleRsvp('${date}')" aria-expanded="${open}">${open ? '▴' : '▾'} ${t('Details')}</button></span></div>
-    ${(h => h ? `<p class="mut hostline">🔑 ${h.user_id === session.user.id && hostOn(date) ? t('You are the host today: you run the night like an admin.') : t('Host: {name}', { name: hostName(h) })}</p>` : '')(dayHosts.find(x => x.day_date === date))}
+    ${(h => h ? `<p class="mut hostline hang">🔑 ${h.user_id === session.user.id && hostOn(date) ? t('You are the host today: you run the night like an admin.') : t('Host: {name}', { name: hostName(h) })}</p>` : '')(dayHosts.find(x => x.day_date === date))}
     ${extraOf(date) && canCallOff(date) ? `<button class="link" onclick="callOff('${date}', true)">🚫 ${t('Cancel this game')}</button>` : ''}
-    ${mine && locked ? `<p class="mut" style="margin:8px 0 0">🔒 ${t('Answers closed at {time}.', { time: by })}</p>
-      ${late ? `<p class="mut" style="margin:4px 0 0">⏳ ${t('You asked an admin to open it for you.')}</p>` : `<button class="link" onclick="askUnlock(${mine.id}, '${date}')">🔓 ${t('Ask an admin to change my answer')}</button>`}` : ''}
-    ${mine && late && late.opened && phase !== 'open' ? `<p class="mut" style="margin:8px 0 0">🔓 ${t('An admin opened the sign-up for you.')}</p>` : ''}
-    ${asks.map(u => `<div class="unlockreq"><span>🔓 ${t('{name} asks to change their answer.', { name: name(u.player_id) })}</span><button class="link" onclick="openUnlock(${u.player_id}, '${date}')">${t('Open for {name}', { name: name(u.player_id) })}</button></div>`).join('')}
+    ${mine && locked ? `<p class="mut hang" style="margin:8px 0 0">🔒 ${t('Answers closed at {time}.', { time: by })}</p>
+      ${late ? `<p class="mut hang" style="margin:4px 0 0">⏳ ${t('You asked an admin to open it for you.')}</p>` : `<button class="link" onclick="askUnlock(${mine.id}, '${date}')">🔓 ${t('Ask an admin to change my answer')}</button>`}` : ''}
+    ${mine && late && late.opened && phase !== 'open' ? `<p class="mut hang" style="margin:8px 0 0">🔓 ${t('An admin opened the sign-up for you.')}</p>` : ''}
+    ${asks.map(u => `<div class="unlockreq"><span class="hang">🔓 ${t('{name} asks to change their answer.', { name: name(u.player_id) })}</span><button class="link" onclick="openUnlock(${u.player_id}, '${date}')">${t('Open for {name}', { name: name(u.player_id) })}</button></div>`).join('')}
     ${mine && !locked ? `<div class="seg"><button class="${ans(mine.id) === 'in' ? 'on' : ''}" onclick="setRsvp(${mine.id}, ${ans(mine.id) === 'in' ? 'null' : "'in'"}, '${date}')">✅ ${t("I'm in")}</button>
       <button class="${ans(mine.id) === 'out' ? 'on' : ''}" onclick="setRsvp(${mine.id}, ${ans(mine.id) === 'out' ? 'null' : "'out'"}, '${date}')">❌ ${t("I'm out")}</button></div>` : ''}
     ${open ? `<div class="chips">${act_.map(p => admin ? `<button class="chip ${ans(p.id) || ''}" onclick="cycleRsvp(${p.id}, '${date}')" aria-label="${t('Answer for {name}', { name: esc(p.name) })}">${av(p.id, 22)} ${esc(p.name)} ${icon(p.id)}</button>`
@@ -106,7 +106,7 @@ function rsvpSlides() {
 // month calendar: weekly play days are highlighted; admins tap a date to add an extra day or cancel a normal one
 function calledOffCards() {
   return playDates.filter(p => p.kind === 'extra' && p.called_off && p.day >= tzParts().date).sort((x, y) => x.day < y.day ? -1 : 1)
-    .map(p => `<div class="card invite off">🚫 ${t('The extra game on {date} at {time} is cancelled.', { date: esc(niceDate(p.day)), time: esc(hhmm(playMinsOn(p.day))) })}
+    .map(p => `<div class="card invite off hang">🚫 ${t('The extra game on {date} at {time} is cancelled.', { date: esc(niceDate(p.day)), time: esc(hhmm(playMinsOn(p.day))) })}
       ${canCallOff(p.day) ? `<button class="link" onclick="callOff('${p.day}', false)">↺ ${t('Bring the game back')}</button>` : ''}</div>`).join('');
 }
 function inviteCards() {
@@ -180,7 +180,7 @@ function setup(d) {
       ${idle.length ? `<details class="fold"><summary>${t('Guests who have not played lately')} (${idle.length})</summary><div class="chips">${idle.map(p => `<button class="chip" onclick="bringBack(${p.id})">${av(p.id, 22)} ${esc(p.name)} +</button>`).join('')}</div></details>` : ''}
       ${o.length > m ? `<details class="fold" ${benchOpen ? 'open' : ''} ontoggle="benchOpen=this.open"><summary>${t('Sitting out')} (${o.length - m})</summary><ol>${o.slice(m).map((id, k) => rowOf(id, m + k)).join('')}</ol></details>` : ''}
 `}</div>
-      ${date === tzParts().date ? `<div class="startbar">${open ? '' : `<p class="mut" role="status">🔒 ${startNote()}</p>`}
+      ${date === tzParts().date ? `<div class="startbar">${open ? '' : `<p class="mut hang" role="status">🔒 ${startNote()}</p>`}
       <button class="primary" onclick="start()" ${open ? '' : 'disabled'}>${t('Start playing')}</button></div>`
       : admin ? `<button class="link" style="display:block;margin:0 auto" onclick="start()">▶ ${t('Start playing')} (${t('admin')})</button>` : ''}`;
 }
@@ -416,7 +416,7 @@ function cardBack(an, id) {
       <div class="bchart">${ratingChart(chartOf(an, id), 280, 80, t('Rating over time')) || `<span class="mut">${t('Play a few more matches to see the chart.')}</span>`}</div>`}
     <div class="bsec">${t('Badges')}</div><div class="bbad">${b.map(x => `<span class="badge">${x}</span>`).join('') || `<span class="mut">${t('None yet. They come for wins, streaks and simply showing up.')}</span>`}</div>
     ${recs.length ? `<div class="bsec">${t('Records')}</div>${recs.map(r => `<div class="brec">${RECS()[r.key][0]} ${RECS()[r.key][1]} · <b>${RECS()[r.key][2](r.value)}</b></div>`).join('')}` : ''}
-    ${sharing(id) ? '' : `<p class="mut">🔒 ${t('{name} keeps these stats private. You can see them because you are an admin or it is you.', { name: esc(player(id).name) })}</p>`}`;
+    ${sharing(id) ? '' : `<p class="mut hang">🔒 ${t('{name} keeps these stats private. You can see them because you are an admin or it is you.', { name: esc(player(id).name) })}</p>`}`;
 }
 
 
@@ -624,7 +624,7 @@ function usageCard() {
   return `<h2 class="sec">${t('Usage (last 30 days)')}</h2><div class="card usage">
       <div class="tiles"><div class="tile"><b>${active(7)}</b>${t('active, 7 days')}</div><div class="tile"><b>${active(30)}</b>${t('active, 30 days')}</div><div class="tile"><b>${sum(views)}</b>${t('screens opened')}</div></div>
       ${views.length ? `<p><b>${t('Most used')}:</b> ${pct(views)}</p><p><b>${t('Busiest')}:</b> ${esc(dayName(topDow[0]))} ${hhmm(topH * 60)}–${hhmm((topH + 2) * 60)}</p><div class="ubars">${bars}</div>` : `<p class="mut">${t('No usage counted yet.')}</p>`}
-      <p class="mut" style="margin:8px 0 0">✅ ${t('answers')} · 🏸 ${t('matches recorded')} · 📷 ${t('photos')} · 🧾 ${t('receipts')} · 💬 ${t('WhatsApp shares')}</p>
+      <p class="mut hang" style="margin:8px 0 0">✅ ${t('answers')} · 🏸 ${t('matches recorded')} · 📷 ${t('photos')} · 🧾 ${t('receipts')} · 💬 ${t('WhatsApp shares')}</p>
       ${people.map(x => x.html).join('')}</div>`;
 }
 

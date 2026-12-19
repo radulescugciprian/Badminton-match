@@ -220,7 +220,9 @@
   .lic{width:26px;height:26px;display:block} nav .lic{color:var(--mut)} nav [aria-current=page] .lic{color:var(--acc)} .top .lic{color:var(--text)} .top .ico .lic{width:28px;height:28px}
   .iconrow{display:flex;justify-content:space-between;color:var(--text)} .iconrow .lic{width:24px;height:24px}
   .pw{position:relative} .pw input{padding-right:48px} .pw .link{position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:8px 10px;font-size:18px}
-  .lic.inl{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.2em} .lic.i-check{color:#22c55e} .lic.i-cross,.lic.i-ban,.lic.i-trash{color:var(--danger)} .lic.i-warn{color:#facc15}
+  .lic.inl{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.2em}
+  .hang{padding-left:1.45em;text-indent:-1.45em}   /* a note that starts with an icon: the icon hangs in the margin, every line of text starts on one edge */
+  .cmsg{hanging-punctuation:first}   /* chat: an opening quote mark hangs outside the text (Safari / iPhone; other browsers ignore it) */ .lic.i-check{color:#22c55e} .lic.i-cross,.lic.i-ban,.lic.i-trash{color:var(--danger)} .lic.i-warn{color:#facc15}
   .row .lic.inl{width:1.05em;height:1.05em}
   /* Profile: settings list with rows that open a small panel */
   .sgroup{font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:16px 4px 6px}
