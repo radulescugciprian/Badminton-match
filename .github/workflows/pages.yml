@@ -27,8 +27,17 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm test                 # ratings, translations, and the screens in a headless browser against a fake server
       - run: bash tests/sql/run.sh    # the database rules on a real PostgreSQL
+  database:
+    needs: test                       # the live database gets its missing updates before the app that needs them goes out
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env: { SUPABASE_DB_URL: '${{ secrets.SUPABASE_DB_URL }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - if: env.SUPABASE_DB_URL != ''   # without the secret this step is skipped (apply the updates by hand, see SETUP.md)
+        run: bash scripts/migrate.sh
   deploy:
-    needs: test                       # nothing is published unless every test passed
+    needs: [test, database]           # nothing is published unless every test passed and the database is up to date
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: github-pages
