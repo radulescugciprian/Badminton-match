@@ -142,7 +142,7 @@
   #sheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
   #sheet .sbox{width:100%;max-width:520px;box-sizing:border-box;margin:0;padding:20px 16px calc(16px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0;background:var(--bg);border:1px solid var(--line);border-bottom:0;box-shadow:0 -10px 30px rgba(var(--shade),.4)}
   #sheet p{margin:0 0 14px;font-size:var(--fs-md);line-height:1.4} #sheet input{width:100%;box-sizing:border-box;margin:0 0 14px}
-  #sheet .sbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px} #sheet .sbtns button{padding:13px;font-size:var(--fs-md)}
+  #sheet .sbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px} #sheet .sbtns.one{grid-template-columns:1fr} #sheet .sbtns button{padding:13px;font-size:var(--fs-md)}
   #sheet .dangerbtn{background:var(--danger);color:#1a0505;font-weight:700;border:0}
   select.lang{width:auto;padding:6px 10px}
   #xform{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.75);display:grid;place-items:center;padding:16px} #xform .card{width:100%;max-width:420px;background:var(--bg)} #xform .link{display:block;margin:8px auto 0}

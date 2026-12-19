@@ -151,9 +151,9 @@ function act(fn, optimistic) {
   const mine = epoch; pending++;
   queue = queue.then(async () => {
     if (mine === epoch) {                        // a failure cancels what was queued behind it: those taps built on the failed one
-      try { await fn(); } catch (e) { epoch++; alert(e.code === '23505' ? t('Someone already recorded this match. Showing the latest.') : friendly(e)); }
+      try { await fn(); } catch (e) { epoch++; tell(e.code === '23505' ? t('Someone already recorded this match. Showing the latest.') : friendly(e)); }
     }
-    if (--pending === 0) { try { await refresh(); } catch (e) { alert(friendly(e)); } }
+    if (--pending === 0) { try { await refresh(); } catch (e) { tell(friendly(e)); } }
   });
   return queue;
 }
@@ -162,13 +162,14 @@ const later = () => { clearTimeout(timer); timer = setTimeout(() => session && p
 
 // ---- bottom sheet: the app's own "are you sure?" and "type a name" (instead of the browser's confirm / prompt boxes)
 // ask(text) -> true / false; ask.danger(text): a red button for things that delete; askText(label, value) -> the text, or null when cancelled
-function sheet(text, { danger = false, input = null } = {}) {
+function sheet(text, { danger = false, input = null, only = false } = {}) {
   return new Promise(done => {
-    document.querySelectorAll('#sheet').forEach(e => e.remove());
+    document.querySelectorAll('#sheet').forEach(e => e.cancel());   // a new sheet answers the open one with "cancel"
     const el = document.createElement('div'), back = document.activeElement; el.id = 'sheet';
-    el.innerHTML = `<form class="sbox" role="dialog" aria-modal="true" aria-labelledby="sheett"><p id="sheett">${esc(text)}</p>
+    el.innerHTML = `<form class="sbox" role="${only ? 'alertdialog' : 'dialog'}" aria-modal="true" aria-labelledby="sheett"><p id="sheett">${esc(text)}</p>
       ${input === null ? '' : `<input type="text" name="v" maxlength="200" autocomplete="off" aria-labelledby="sheett">`}
-      <div class="sbtns"><button type="button" data-no>${t('Cancel')}</button><button type="submit" data-ok class="${danger ? 'dangerbtn' : 'primary'}">${input === null ? t('Yes') : t('OK')}</button></div></form>`;
+      <div class="sbtns ${only ? 'one' : ''}">${only ? '' : `<button type="button" data-no>${t('Cancel')}</button>`}<button type="submit" data-ok class="${danger ? 'dangerbtn' : 'primary'}">${input === null && !only ? t('Yes') : t('OK')}</button></div></form>`;
+    if (only) el.dataset.tell = text;
     document.body.append(el);
     const box = el.querySelector('.sbox'), inp = el.querySelector('input'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (inp) inp.value = input;
@@ -176,7 +177,8 @@ function sheet(text, { danger = false, input = null } = {}) {
     (inp || el.querySelector('[data-ok]')).focus(); if (inp) inp.select();
     const close = v => { el.remove(); if (back && back.focus && back.isConnected) back.focus(); done(v); };
     box.onsubmit = e => { e.preventDefault(); close(inp ? inp.value : true); };
-    el.querySelector('[data-no]').onclick = () => close(inp ? null : false);
+    el.cancel = () => close(inp ? null : false);
+    if (!only) el.querySelector('[data-no]').onclick = el.cancel;
     el.onclick = e => { if (e.target === el) close(inp ? null : false); };                    // a tap outside cancels
     el.onkeydown = e => { if (e.key === 'Escape') close(inp ? null : false);
       if (e.key === 'Tab') { const fs = [...el.querySelectorAll('input, button')], i = fs.indexOf(document.activeElement); e.preventDefault(); fs[(i + (e.shiftKey ? fs.length - 1 : 1)) % fs.length].focus(); } };   // focus stays inside
@@ -184,6 +186,7 @@ function sheet(text, { danger = false, input = null } = {}) {
 }
 const ask = text => sheet(text); ask.danger = text => sheet(text, { danger: true });
 const askText = (label, value = '') => sheet(label, { input: value });
+const tell = text => { sheet(text, { only: true }); };   // a message to read (errors): one OK button
 
 // ---- auth
 const showMsg = text => { document.querySelector('.msg').textContent = text; }; // keep what was typed
@@ -402,7 +405,7 @@ const addPlayers = async () => {
 // Removed players are only hidden (active = false) so past matches and leaderboards keep working. Admins only.
 const removePlayer = async id => {
   const d = cur();
-  if (d.order.length <= 4) return alert(t('You need at least 4 players.'));
+  if (d.order.length <= 4) return tell(t('You need at least 4 players.'));
   if (!await ask.danger(t('Remove {name}? Past results stay in the leaderboards.', { name: player(id).name }))) return;
   act(async () => {
     ok(await sb.from('players').update({ active: false }).eq('id', id));
@@ -843,13 +846,13 @@ const b64 = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).r
 const pushToggle = () => act(async () => {
   const reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription();
   if (pushOn) { if (old) { ok(await sb.rpc('drop_push', { endpoint: old.endpoint })); await old.unsubscribe(); } pushOn = false; return; }
-  if (await Notification.requestPermission() !== 'granted') return alert(t('Notifications are blocked for this app. Allow them in the phone settings, then try again.'));
+  if (await Notification.requestPermission() !== 'granted') return tell(t('Notifications are blocked for this app. Allow them in the phone settings, then try again.'));
   const key = ok(await sb.rpc('push_public_key'));
-  if (!key) return alert(t('Notifications are not set up on the server yet. Ask an admin.'));
+  if (!key) return tell(t('Notifications are not set up on the server yet. Ask an admin.'));
   const j = (old || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) })).toJSON();
   ok(await sb.rpc('save_push', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth_key: j.keys.auth })); pushOn = true;
 });
-const pushTest = () => act(async () => { const r = await sb.functions.invoke('remind', { body: { test: true } }); if (r.error || !r.data.sent) alert(t('The test notification could not be sent.')); });
+const pushTest = () => act(async () => { const r = await sb.functions.invoke('remind', { body: { test: true } }); if (r.error || !r.data.sent) tell(t('The test notification could not be sent.')); });
 // ---- group chat (newest 200 messages); "seen" is remembered per phone
 let topMenu = false;   // the ⋯ menu at the top (admin tools, view as member, log out)
 let chatOn = false;   // the chat is switched off for now (messages are kept); true brings it back in the Group tab

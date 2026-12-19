@@ -16,6 +16,9 @@ run('bottom sheet, switches', async h => {
   await A.mouse.click(195, 60); await A.waitForSelector('#sheet', { state: 'detached' }); await sleep(300);
   assert(st.players.find(p => p.name === 'Mara').active, 'a tap outside removes nobody');
   await A.click('[aria-label="Remove Mara"]'); await A.click('#sheet .dangerbtn'); await until(() => !st.players.find(p => p.name === 'Mara').active, 'removed');
+  // an error is a sheet too, with one button
+  await A.evaluate(() => tell('You need at least 4 players.')); await A.waitForSelector('#sheet [role=alertdialog] >> text=You need at least 4 players.');
+  assert.equal(await A.locator('#sheet button').count(), 1); await A.click('#sheet [data-ok]'); await A.waitForSelector('#sheet', { state: 'detached' });
   // switches
   await A.evaluate(() => { profPanel = 'fx'; go('profile'); }); await A.waitForSelector('.check input[role=switch]');
   assert.equal(await A.evaluate(() => getComputedStyle(document.querySelector('.check input[role=switch]')).width), '46px', 'drawn as a switch');
