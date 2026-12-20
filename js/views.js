@@ -254,13 +254,17 @@ function play() {
   const peek = w => nextTeams({ ...d, matches: [...d.matches, { t1, t2, rest, win: w }] }), vs = m => `${pair(m.t1)} <span class="mut">${t('vs')}</span> ${pair(m.t2)}`;
   const [n1, n2] = [vs(peek(1)), vs(peek(2))];
   const may = canRecord(d, { t1, t2, rest, rest2 });   // the resting player records (anyone of the night when nobody rests or a guest rests)
-  const team = k => `<button class="team" style="--c:var(--t${k})" onclick="recordWin(${k})" ${may ? '' : 'disabled'}><small>${k === 1 ? t('Team 1') : t('Team 2')}</small>${(k === 1 ? t1 : t2).map(who).join('')}<span class="wbar">🏆 ${k === 1 ? t('Team 1 Wins') : t('Team 2 Wins')}</span></button>`;
+  // the rating points at stake, from the ratings as they stand (the same sum the result will use); not for a team with a hidden rating
+  const R = (a => t1.length === 1 ? a.ratingS : a.rating)(analyse(db.days, db.players)), avg = ids => ids.reduce((s, id) => s + R.get(id), 0) / ids.length;
+  const e1 = 1 / (1 + 10 ** ((avg(t2) - avg(t1)) / 400)), gain = [Math.round(K_FACTOR * (1 - e1)), Math.round(K_FACTOR * e1)];
+  const stake = k => stakesOn() && !(k === 1 ? t1 : t2).some(ratingHidden) ? `<span class="stake">${t('win +{w} · lose −{l}', { w: gain[k - 1], l: gain[2 - k] })}</span>` : '';
+  const team = k => `<button class="team" style="--c:var(--t${k})" onclick="recordWin(${k})" ${may ? '' : 'disabled'}><small>${k === 1 ? t('Team 1') : t('Team 2')}</small>${(k === 1 ? t1 : t2).map(who).join('')}${stake(k)}<span class="wbar">🏆 ${k === 1 ? t('Team 1 Wins') : t('Team 2 Wins')}</span></button>`;
   const fresh = n && Date.now() - lastRec < UNDO_MS, lw = fresh && d.matches[n - 1];   // only whoever recorded it, for 10 s
   // new teams: the pairing that just played a series (2 matches or more, e.g. a best of 3) gives way to new partners
   const pk = m => [m.t1, m.t2].map(x => [...x].sort().join('+')).sort().join(' v '), last = d.matches[n - 1];
   const run = last ? d.matches.slice().reverse().findIndex(m => pk(m) !== pk(last)) : 0, newTeams = last && (d.mode === 6 ? ms.length > 0 && ms.length % 3 === 0 : (run < 0 ? n : run) >= 2 && pk({ t1, t2 }) !== pk(last));   // six: new partners every round
   return `<h1 class="vh">${t('Play')}</h1><div class="stage">
-    <div class="pchips"><span>${t1.length === 1 ? t('Singles') : t('Doubles')}</span>${rule ? `<span>${rule}</span>` : ''}<span>${t('{n} played', { n })}</span></div>
+    <div class="pchips"><span>${t1.length === 1 ? t('Singles') : t('Doubles')}</span>${rule ? `<span>${rule}</span>` : ''}<span>${t('{n} played', { n })}</span><button class="pchip" aria-pressed="${stakesOn()}" onclick="setStakes(!stakesOn());render()">± ${t('Points')}</button></div>
     <p class="num">${t('Match {n}', { n: n + 1 })}</p>
     ${newTeams ? `<div class="newteams" role="status" data-key="${d.id}:${n}"><span class="ntic" aria-hidden="true">${svgIcon('undo')}</span><span><b>${t('New teams')}</b> <span class="mut">${t('New partners from this match')}</span></span></div>` : ''}
     <div class="teams">${team(1)}${team(2)}</div>

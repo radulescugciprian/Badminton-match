@@ -5,6 +5,9 @@ run('admin tools', async h => {
   const A = await mk(), B = await mk();
   await signup(A, 'Anna', 'a@x.com', '1'); await signup(B, 'Bob', 'b@x.com', '2');
   await A.click('text=Start playing'); await A.waitForSelector('text=Match 1');
+  // "± Points": what each team would win or lose, as the result then gives (first match of equals: 16 each way)
+  assert.equal(await A.locator('.team .stake').count(), 0, 'off until asked for'); await A.click('.pchip >> text=Points');
+  assert.equal((await A.textContent('.team .stake')).trim(), 'win +16 · lose −16');
   await win(A, 1); await win(A, 2); await win(A, 1); await A.waitForSelector('text=Match 4');
   await sleep(300);
 

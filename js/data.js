@@ -63,6 +63,9 @@ const isAdmin = () => !!me.is_admin && !asMember;
 // a stand-in host runs one match day like an admin, on that day only (see supabase/migrations/20261204120000_night_host.sql)
 const hostOn = date => !!session && date === tzParts().date && dayHosts.some(h => h.day_date === date && h.user_id === session.user.id);
 const runs = date => isAdmin() || hostOn(date);
+// "± Points" on the match screen: show what each team would win or lose (kept on this phone)
+const stakesOn = () => { try { return localStorage.getItem('stakes') === '1'; } catch { return false; } };
+const setStakes = on => { try { localStorage.setItem('stakes', on ? '1' : '0'); } catch {} };
 const setHost = (date, uid) => act(async () => ok(await (uid ? sb.from('day_hosts').upsert({ day_date: date, user_id: uid }) : sb.from('day_hosts').delete().eq('day_date', date))),
   () => { dayHosts = dayHosts.filter(h => h.day_date !== date); if (uid) dayHosts.push({ day_date: date, user_id: uid }); });
 const toggleView = () => { asMember = !asMember; try { localStorage.setItem('adminView', asMember ? '0' : '1'); } catch {} if (asMember && (view === 'members' || view === 'admin')) view = 'play'; render(); };
