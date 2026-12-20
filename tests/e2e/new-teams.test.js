@@ -9,6 +9,9 @@ run('new teams notice when partners change', async h => {
   const tap = async k => { if (await A.locator('.winpop').count()) { await A.click('.winpop'); await sleep(300); } await A.click(`text=Team ${k} Wins`); };
   await tap(1); await until(() => st.matches.length === 1, 'match 1');   // straight after opening: the double-tap guard must not swallow it
   assert.equal(await A.locator('.newteams').count(), 0, 'not after the first match of a best of 3');
+  // "± Points" also shows today's record: the same teams meet again in a best of 3
+  await A.evaluate(() => { setStakes(true); render(); }); await A.waitForSelector('.h2h >> text=These teams today: 1–0');
+  assert.deepEqual((await A.locator('.team .stake').allTextContents()).filter(y => y.includes('together')), ['together today 1–0', 'together today 0–1']);
   await sleep(800); await tap(1); await until(() => st.matches.length === 2, 'match 2: 2-0, the best of 3 is over');
   await A.waitForSelector('.newteams >> text=New teams');
   await A.click('.winpop'); await A.waitForSelector('.newteams .ntic svg');   // the swap animation, once the popup is closed

@@ -257,7 +257,11 @@ function play() {
   // the rating points at stake, from the ratings as they stand (the same sum the result will use); not for a team with a hidden rating
   const R = (a => t1.length === 1 ? a.ratingS : a.rating)(analyse(db.days, db.players)), avg = ids => ids.reduce((s, id) => s + R.get(id), 0) / ids.length;
   const e1 = 1 / (1 + 10 ** ((avg(t2) - avg(t1)) / 400)), gain = [Math.round(K_FACTOR * (1 - e1)), Math.round(K_FACTOR * e1)];
-  const stake = k => stakesOn() && !(k === 1 ? t1 : t2).some(ratingHidden) ? `<span class="stake">${t('win +{w} · lose −{l}', { w: gain[k - 1], l: gain[2 - k] })}</span>` : '';
+  // ...and today's record: each team as a pair so far tonight, and these two teams against each other
+  const same = (a, b) => a.length === b.length && a.every(x => b.includes(x)), rec = ids => d.matches.reduce((r, m) => same(m.t1, ids) ? [r[0] + (m.win === 1), r[1] + (m.win === 2)] : same(m.t2, ids) ? [r[0] + (m.win === 2), r[1] + (m.win === 1)] : r, [0, 0]);
+  const h2h = d.matches.filter(m => (same(m.t1, t1) && same(m.t2, t2)) || (same(m.t1, t2) && same(m.t2, t1))).reduce((r, m) => { r[same(m.win === 1 ? m.t1 : m.t2, t1) ? 0 : 1]++; return r; }, [0, 0]);
+  const stake = k => { if (!stakesOn()) return ''; const ids = k === 1 ? t1 : t2, [w, l] = rec(ids);
+    return (ids.some(ratingHidden) ? '' : `<span class="stake">${t('win +{w} · lose −{l}', { w: gain[k - 1], l: gain[2 - k] })}</span>`) + (w + l ? `<span class="stake">${ids.length > 1 ? t('together today {w}–{l}', { w, l }) : t('today {w}–{l}', { w, l })}</span>` : ''); };
   const team = k => `<button class="team" style="--c:var(--t${k})" onclick="recordWin(${k})" ${may ? '' : 'disabled'}><small>${k === 1 ? t('Team 1') : t('Team 2')}</small>${(k === 1 ? t1 : t2).map(who).join('')}${stake(k)}<span class="wbar">🏆 ${k === 1 ? t('Team 1 Wins') : t('Team 2 Wins')}</span></button>`;
   const fresh = n && Date.now() - lastRec < UNDO_MS, lw = fresh && d.matches[n - 1];   // only whoever recorded it, for 10 s
   // new teams: the pairing that just played a series (2 matches or more, e.g. a best of 3) gives way to new partners
@@ -268,6 +272,7 @@ function play() {
     <p class="num">${t('Match {n}', { n: n + 1 })}</p>
     ${newTeams ? `<div class="newteams" role="status" data-key="${d.id}:${n}"><span class="ntic" aria-hidden="true">${svgIcon('undo')}</span><span><b>${t('New teams')}</b> <span class="mut">${t('New partners from this match')}</span></span></div>` : ''}
     <div class="teams">${team(1)}${team(2)}</div>
+    ${stakesOn() && h2h[0] + h2h[1] ? `<p class="mut h2h">${t('These teams today: {a}–{b}', { a: h2h[0], b: h2h[1] })}</p>` : ''}
     ${may ? '' : `<p class="mut whorec hang" role="status">🔒 ${rest2 ? t('The resting pair records this match.') : rest && player(rest).user ? t('{name} is resting and records this match.', { name: name(rest) }) : t('A player of tonight records this match.')}</p>`}
     ${rest2 ? `<div class="rests">${[rest, rest2].map(id => `<div class="rest" data-pid="${id}">${av(id, 22)} <span class="lbl">${t('Resting:')} <b>${name(id)}</b></span></div>`).join('')}</div>`
       : rest ? `<div class="rest" data-pid="${rest}">${av(rest, 22)} <span class="lbl">${t('Resting:')} <b>${name(rest)}</b></span></div>` : ''}
