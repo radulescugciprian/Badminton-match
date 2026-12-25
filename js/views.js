@@ -40,7 +40,8 @@ function profileView() {
       ${profPanel === 'games' ? `<div class="spanel" style="margin-top:10px">${games}</div>` : ''}</div>` : ''}
     <h2 class="sgroup">${t('Appearance')}</h2><div class="card slist">
       ${row('lang', '🌐', t('Language'), LANGS[lang])}${panel('lang', `<label class="field" style="margin:0">${langPicker()}</label>`)}
-      ${row('theme', '🌗', t('Theme'), { auto: t('Auto'), light: t('Light'), dark: t('Dark') }[themePref()])}${panel('theme', `<div class="seg" style="margin:0">${[['auto', t('Auto')], ['light', t('Light')], ['dark', t('Dark')]].map(([k, l]) => `<button class="${themePref() === k ? 'on' : ''}" onclick="setTheme('${k}')">${l}</button>`).join('')}</div>`)}</div>
+      ${row('colors', '🎨', t('Colours'), colorName(colorsPref()))}${panel('colors', `<div class="swatches" role="group" aria-label="${t('Colours')}">${Object.entries(COLORS).map(([k, [a, b]]) => `<button aria-pressed="${colorsPref() === k}" onclick="setColors('${k}')"><i style="--a:${a};--b:${b}"></i>${colorName(k)}</button>`).join('')}</div>`)}
+      ${colorsPref() !== 'green' ? '' : row('theme', '🌗', t('Theme'), { auto: t('Auto'), light: t('Light'), dark: t('Dark') }[themePref()])}${colorsPref() !== 'green' ? '' : panel('theme', `<div class="seg" style="margin:0">${[['auto', t('Auto')], ['light', t('Light')], ['dark', t('Dark')]].map(([k, l]) => `<button class="${themePref() === k ? 'on' : ''}" onclick="setTheme('${k}')">${l}</button>`).join('')}</div>`)}</div>
     <h2 class="sgroup">${t('Privacy and fun')}</h2><div class="card slist">
       ${row('share', '🔓', t('Share my stats'), me.share_stats !== false ? t('On') : t('Off'))}${panel('share', `<label class="check"><input type="checkbox" role="switch" ${me.share_stats !== false ? 'checked' : ''} onchange="setShare(this.checked)">
         <span>${t('Share my rating and stats with the others')}<br><small class="mut">${t('The leaderboards always show results.')}</small></span></label>`)}
@@ -226,6 +227,7 @@ function matchList(d, where) {
 // Play with the results waiting for me: during a match they go under it (the live match stays on top); otherwise on top,
 // and two or more fold into one bar
 let todoOpen = false;
+const colorName = k => ({ green: t('Green'), lime: t('Lime'), lavender: t('Lavender'), orchid: t('Orchid'), oat: t('Oat'), amber: t('Amber') })[k];
 function playPage() {
   const cards = resultCards(), n = (cards.match(/data-rc=/g) || []).length, d = cur();
   if (!cards) return play();

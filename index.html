@@ -8,9 +8,13 @@
 // theme: 'auto' follows the phone, or 'light' / 'dark'; runs before the first paint so there is no flash
 function applyTheme() {
   let p = 'auto'; try { p = localStorage.getItem('theme') || 'auto'; } catch {}
-  const light = p === 'light' || (p === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+  // a colour set other than green is dark or light as a whole: [light?, background]
+  let c = ''; try { c = localStorage.getItem('colors') || ''; } catch {}
+  const set = { lime: [0, '#0A0C0A'], lavender: [1, '#F2F0FA'], orchid: [0, '#0B0614'], oat: [1, '#F3ECE4'], amber: [0, '#0C0906'] }[c];
+  const light = set ? !!set[0] : p === 'light' || (p === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
-  document.querySelector('meta[name=theme-color]').content = light ? '#eef4f0' : '#0b1612';
+  if (set) document.documentElement.dataset.colors = c; else delete document.documentElement.dataset.colors;
+  document.querySelector('meta[name=theme-color]').content = set ? set[1] : light ? '#eef4f0' : '#0b1612';
 }
 applyTheme(); matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
 </script>

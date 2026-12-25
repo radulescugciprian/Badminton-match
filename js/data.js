@@ -533,7 +533,8 @@ const loadBg = async () => {
 const openStats = id => { statsId = id; go('stats'); };
 const dim = () => (sched && sched.bg_dim) || 0;
 // clean look by default; admins can switch the photo backgrounds back on for everyone (remembered for the login screen)
-const photosOn = () => { if (sched) { try { localStorage.setItem('bgPhotos', sched.bg_photos ? '1' : '0'); } catch {} return !!sched.bg_photos; } try { return localStorage.getItem('bgPhotos') === '1'; } catch { return false; } };
+const photosOn = () => { if (colorsPref() !== 'green') return false;   // the court photos belong to the green look
+  if (sched) { try { localStorage.setItem('bgPhotos', sched.bg_photos ? '1' : '0'); } catch {} return !!sched.bg_photos; } try { return localStorage.getItem('bgPhotos') === '1'; } catch { return false; } };
 const saveBgPhotos = on => act(async () => ok(await sb.from('schedule').update({ bg_photos: on }).eq('id', true)), () => { if (sched) sched.bg_photos = on; });
 const previewDim = v => { document.documentElement.style.setProperty('--dim', v / 100); dimv.textContent = v + '%'; };
 const saveDim = v => act(async () => ok(await sb.from('schedule').update({ bg_dim: +v }).eq('id', true)), () => { if (sched) sched.bg_dim = +v; });
@@ -651,6 +652,10 @@ const markDate = iso => {
 };
 const themePref = () => { try { return localStorage.getItem('theme') || 'auto'; } catch { return 'auto'; } };
 const setTheme = k => { try { localStorage.setItem('theme', k); } catch {} applyTheme(); render(); };
+// colour sets (kept on this phone): green is the app's own look and follows the Theme setting; the others are dark or light as a whole
+const COLORS = { green: ['#0b1612', '#bef264'], lime: ['#0A0C0A', '#C8FF4D'], lavender: ['#F2F0FA', '#6b4df0'], orchid: ['#0B0614', '#E07FC0'], oat: ['#F3ECE4', '#B5482A'], amber: ['#0C0906', '#FFB23F'] };
+const colorsPref = () => { try { const c = localStorage.getItem('colors'); return COLORS[c] ? c : 'green'; } catch { return 'green'; } };
+const setColors = k => { try { localStorage.setItem('colors', k); } catch {} applyTheme(); render(); };
 // admins: add the results of a day that was played earlier (tap a past date in the calendar)
 let bf = null;
 const backfill = iso => { if (!isAdmin() || iso >= tzParts().date) return; bf = { date: iso, ids: [], res: [] }; go('backfill'); };
